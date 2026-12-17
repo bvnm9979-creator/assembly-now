@@ -1,3 +1,7 @@
+/*
+ * Copyright (c) 2026 고현석. All rights reserved.
+ * 무단 복제·배포·전송·2차 가공 및 도용 금지. 위반 시 저작권법 등 관련 법령에 따라 민·형사상 법적 조치를 취할 수 있습니다.
+ */
 /* 제목·숫자: 마루부리(네이버, 굵기별 파일을 한 이름으로 묶음) · 본문: IBM Plex Sans KR */
 @font-face { font-family: "MaruBuri Web"; font-weight: 400; font-display: swap; src: url(https://hangeul.pstatic.net/hangeul_static/webfont/MaruBuri/MaruBuri-Regular.woff2) format("woff2"), url(https://hangeul.pstatic.net/hangeul_static/webfont/MaruBuri/MaruBuri-Regular.woff) format("woff"); }
 @font-face { font-family: "MaruBuri Web"; font-weight: 600; font-display: swap; src: url(https://hangeul.pstatic.net/hangeul_static/webfont/MaruBuri/MaruBuri-SemiBold.woff2) format("woff2"), url(https://hangeul.pstatic.net/hangeul_static/webfont/MaruBuri/MaruBuri-SemiBold.woff) format("woff"); }
@@ -218,7 +222,9 @@ h1 { margin: 0; font-family: var(--serif); font-weight: 800; font-size: 31px; le
 
 .foot { max-width: 1680px; margin: 0 auto; color: var(--ink-3); font-size: 14px; padding: 28px clamp(16px, 3vw, 36px) calc(32px + env(safe-area-inset-bottom, 0px)); line-height: 1.7; }
 .foot p { margin: 0; }
-.foot .credit { margin-top: 10px; font-weight: 600; color: var(--ink-2); }
+.foot .credit { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--hair); }
+.foot .credit-title { font-weight: 700; color: var(--ink); font-size: 14px; }
+.foot .credit-desc { margin-top: 4px; color: var(--ink-2); font-size: 13px; line-height: 1.6; }
 
 /* ── 좁은 화면 ───────────────────────────────── */
 @media (max-width: 1080px) {
