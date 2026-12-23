@@ -42,7 +42,7 @@ git add web/data && git commit -m "의원 정보 갱신" && git push   # 올리�
 
 ## 지역위원장 바뀌었을 때
 
-`data/chairs_manual.json` 에서 그 지역구 이름·상태를 고친 뒤 `python3 scripts/fetch_news.py --names` (이름·직책만 반영).
+`git pull` 로 자동 갱신분을 먼저 받고, `data/chairs_manual.json` 에서 그 지역구 이름·상태를 고친 뒤 `python3 scripts/fetch_news.py --names` (이름·직책만 반영).
 리스크 기사까지 새로 모으려면 `python3 scripts/fetch_news.py --since 2026-10-01` (10분 정도).
 
 ## 내 컴퓨터에서 보기
