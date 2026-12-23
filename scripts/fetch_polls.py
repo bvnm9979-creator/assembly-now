@@ -134,6 +134,18 @@ def window(ps, end, days=DAYS):
     return sorted((p for p in ps if end - dt.timedelta(days=days - 1) <= p["date"] <= end), key=lambda p: (p["date"], p["no"]))
 
 
+def same_orgs(ps, last):
+    """앞 7일과 마지막 7일에 모두 조사한 기관끼리만 견준 변화(조사 기관이 달라서 생기는 착시를 뺌)"""
+    def by_org(end):
+        by = defaultdict(list)
+        for p in window(ps, end, 7):
+            by[p["org"]].append(p["bloc"] - p["R"])
+        return {o: st.mean(v) for o, v in by.items()}
+    a, b = by_org(last - dt.timedelta(days=7)), by_org(last)
+    d = [b[o] - a[o] for o in a if o in b]
+    return {"orgs": len(d), "down": sum(x < 0 for x in d), "up": sum(x > 0 for x in d), "chg": round(st.mean(d), 1)} if d else None
+
+
 def main():
     title, view = download()
     ps = polls()
@@ -156,8 +168,7 @@ def main():
     series.reverse()
 
     recent, now = window(ps, last), series[-1]
-    one = lambda e: round(org_avg(window(ps, e, 7), "bloc")[0], 1) if window(ps, e, 7) else None
-    week = [one(last - dt.timedelta(days=7)), one(last)]          # 바로 앞 7일 · 마지막 7일(보정 전) — 한 주 사이 급변 안내용
+    week = same_orgs(ps, last)
     row = lambda p: {"no": p["no"], "org": p["org"], "client": p.get("client", ""), "date": p["date"].isoformat(), "period": p.get("period", ""),
                      "method": p["method"], "frame": p.get("frame", ""), "n": p.get("n"), "resp": p.get("resp"), "moe": p.get("moe", ""),
                      "bloc": p["bloc"], "R": p["R"], **({"extra": True} if p.get("extra") else {})}
@@ -170,7 +181,7 @@ def main():
     json.dump({"source": out["source"], "url": view, "polls": [row(p) for p in sorted(used, key=lambda p: (p["date"], p["no"]), reverse=True)]},
               open(os.path.join(os.path.dirname(OUT), "polls.json"), "w"), ensure_ascii=False, separators=(",", ":"))
     print(f"{title}: 전국 조사 {len(ps)}건 · 최근 2주({out['window'][0]}~{out['window'][1]}) {now['n']}건 {now['orgs']}개 기관")
-    print(f"평균 {now['avg']:+.1f} · 과거 보정 {corr:+.1f} → 요즘 여론 {now['gap']:+.1f} · 한 주 단위(보정 전) {week[0]} → {week[1]}")
+    print(f"평균 {now['avg']:+.1f} · 과거 보정 {corr:+.1f} → 요즘 여론 {now['gap']:+.1f} · 두 주 모두 조사한 기관 {week}")
     for x in past:
         print(f"  {x['name']}: 직전 20일 {x['n']}건({x['orgs']}개 기관, {x['basis']}) {x['poll']:+.1f} → 실제 {x['actual']:+.1f} ({x['diff']:+.1f})")
     print("추이:", " ".join(f"{x['d'][5:]} {x['gap']:+.1f}" for x in series))

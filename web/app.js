@@ -2,7 +2,7 @@
  * Copyright (c) 2026 고현석. All rights reserved.
  * 무단 복제·배포·전송·2차 가공 및 도용 금지. 위반 시 저작권법 등 관련 법령에 따라 민·형사상 법적 조치를 취할 수 있습니다.
  */
-// 22대 국회 지역구 지도 — 실제 지도(MapLibre) + 육각형 지도(SVG) + 비례대표 목록
+// 어셈블리나우 — 의원·판세·흐름·선거구 지도와 정보 창. 상황판·보궐 화면은 board.js, 판세 계산식은 model.js
 
 // 배포 버전: index.html 의 app.js?v=… (배포 때 커밋 번호로 자동으로 바뀜) → 자료 파일에도 붙여 예전 파일 캐시를 피함
 const BUILD = new URL(document.currentScript.src).searchParams.get("v") || "";
@@ -42,10 +42,15 @@ const tclsOf = (t) => !t ? "" : t.cls ? t.cls : t.sig ? (t.chg > 0 ? "확실히 
 // 6년 변화를 말로: +7.9 → '민주당에 7.9%p 유리해짐'
 const chgSay = (x) => x > 0 ? `민주당에 ${x.toFixed(1)}%p 유리해짐` : x < 0 ? `민주당에 ${(-x).toFixed(1)}%p 불리해짐` : "변화 없음";
 const tpaint = (c) => (!state.grade || state.grade === c ? TCLS_COLOR[c] || "#B8BBC2" : OFF);
-// 지역구 칸 색: 지금 색칠 기준(현재 의원 / 판세 / 흐름)에 따라
+// 선거구 개편: 인구가 기준(평균의 3분의 2~3분의 4)을 넘거나 모자라는 곳 — 정당 색과 헷갈리지 않게 보라·황토
+const RCLS = [["넘침", "#6B3FA0"], ["아슬아슬 넘침", "#C3AEDD"], ["적정", "#D5D8DD"], ["아슬아슬 모자람", "#E8CB93"], ["모자람", "#B36B00"]];
+const RCLS_COLOR = Object.fromEntries(RCLS);
+const rpaint = (c) => (!state.grade || state.grade === c ? RCLS_COLOR[c] || "#B8BBC2" : OFF);
+// 지역구 칸 색: 지금 색칠 기준(의원 / 판세 / 흐름 / 선거구)에 따라
 const cellColor = (key) => {
   if (state.mode === "outlook") return gpaint(state.outlook?.district[key]?.grade);
   if (state.mode === "trend") return tpaint(state.trend?.district[key]?.cls);
+  if (state.mode === "redist") return rpaint(state.redist?.district[key]?.st);
   const m = state.members.district[key];
   return paint(m ? m.party : "공석");
 };
@@ -54,75 +59,198 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => document.querySelectorAll(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const state = { members: null, hexes: null, geo: null, sido: null, party: null, sel: null, map: null, view: "geo", counts: [],
-                mode: "seat", grade: null, outlook: null, chairs: null, regAdj: {} };   // regAdj: 권역별 조정(%p), 기본 0
+                mode: "board", grade: null, outlook: null, chairs: null, regAdj: {}, uni: false };   // regAdj: 권역별 조정(%p) · uni: 보수 단일화 가정
 
-init();
-
-async function init() {
-  // 서버가 잠깐 오류(503 등)를 내면 최대 4번까지 다시 받음
-  const load = async (f) => {
+// 서버가 잠깐 오류(503 등)를 내면 최대 4번까지 다시 받음 · 같은 파일은 한 번만 받음
+const loading = {};
+function load(f) {
+  return loading[f] ??= (async () => {
     for (let i = 0; ; i++) {
       try {
         const r = await fetch("data/" + f + (BUILD ? "?v=" + BUILD : ""));
         if (r.ok) return await r.json();
-        throw new Error(r.status);
+        throw Object.assign(new Error(r.status), { gone: r.status === 404 });
       } catch (e) {
-        if (i >= 3) throw e;
+        if (i >= 3 || e.gone) { delete loading[f]; throw e; }
         await new Promise((ok) => setTimeout(ok, 800 * (i + 1)));
       }
     }
-  };
-  let members, hexes, geo, sido;
+  })();
+}
+const soft = (f) => load(f).catch(() => null);   // 없어도 화면은 뜨는 자료
+
+// 공직선거법 제108조 ①: 총선 6일 전(2028.4.6)부터 투표 마감(4.12 18시)까지 여론조사 결과를 보이지 않음
+const pollBan = () => Date.now() >= Date.parse("2028-04-06T00:00+09:00") && Date.now() < Date.parse("2028-04-12T18:00+09:00");
+
+async function init() {
+  trackBarHeight();
+  setupMenu();
+  setupTabs();
+  setupSheet();
   try {
-    [members, hexes, geo, sido] = await Promise.all(["members.json", "hex.json", "districts.geojson", "sido.geojson"].map(load));
+    const [members, outlook, poll, cal] = await Promise.all([load("members.json"), load("outlook.json"), soft("poll.json"), soft("calibration.json")]);
+    Object.assign(state, { members, outlook, poll: pollBan() ? null : poll, cal });
   } catch {
-    $("#panel").innerHTML = `<p class="ov-sub">지도 자료를 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.</p>`;
+    $("#board").innerHTML = `<p class="loading">자료를 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.</p>`;
     return;
   }
-  for (const f of geo.features) {
-    const m = members.district[f.properties.key];
-    f.properties.party = m ? m.party : "공석";
-  }
-  Object.assign(state, { members, hexes, geo, sido });
-  // 선거 결과는 없어도 지도는 보이게 따로 받음
-  load("results.json").then((r) => { state.results = r; if (state.sel) select(state.sel, false); }).catch(() => {});
-  load("local.json").then((r) => { state.local = r; if (state.sel && state.mode === "outlook") select(state.sel, false); }).catch(() => {});
-  // 판세 + 검증 수치(calibration) + 재합산 정확도(accuracy): 안내문·팝업이 같이 쓰므로 함께 받음
-  Promise.all([load("outlook.json"), load("calibration.json").catch(() => null), load("accuracy.json").catch(() => null),
-               load("poll.json").catch(() => null), load("partylist_test.json").catch(() => null),
-               load("backtest3.json").catch(() => null), load("ablation.json").catch(() => null)]).then(([o, cal, acc, poll, pltest, bt3, abl]) => {
-    Object.assign(state, { outlook: o, cal, acc, poll, pltest, bt3, abl });
-    loadScenario();
-    if (state.mode === "outlook") refreshMode();
-    if (!methodHidden() && state.mode !== "trend") openWelcome();   // 판세 보는 법 안내라 흐름 화면에선 안 띄움
-  }).catch(() => {});
-  load("chairs.json").then((c) => { state.chairs = c; if (state.sel) select(state.sel, false); else if (state.mode === "outlook") showOverview(); }).catch(() => {});
-  load("trend.json").then((t) => {
-    for (const d of Object.values(t.district)) d.cls = tclsOf(d);
-    for (const f of state.geo.features) f.properties.tcls = t.district[f.properties.key]?.cls || "";
-    state.trend = t;
-    state.map?.getSource("d")?.setData(state.geo);
-    if (state.mode === "trend") refreshMode();
-  }).catch(() => {});
+  state.keys = Object.keys(state.outlook.district);
   state.counts = partyCounts();
-  $("#asof").textContent = members.fetched.replace(/-/g, ".") + " 기준";
-  $("#prcount").textContent = members.pr.length;
-
-  trackBarHeight();
-  drawScore();
-  drawParties();
-  drawGeo();
-  drawHex();
-  drawPR();
+  $("#prcount").textContent = state.members.pr.length;
+  loadScenario();
   setupSearch();
-  setupTabs();
-  setupMode();
+  route();
+  addEventListener("popstate", route);
+  addEventListener("hashchange", route);
+  // 나머지는 화면이 뜬 뒤에 이어서 받음(지역구 정보 창에 쓰임)
+  Promise.all(["results.json", "local.json", "chairs.json", "redistrict.json", "candidates.json"].map(soft)).then(([results, local, chairs, redist, cand]) => {
+    Object.assign(state, { results, local, chairs, redist, cand });
+    refresh();
+  });
+  soft("trend.json").then((t) => {
+    if (!t) return;
+    for (const d of Object.values(t.district)) d.cls = tclsOf(d);
+    state.trend = t;
+    tagGeo(); refresh();
+  });
+  Promise.all(["accuracy.json", "partylist_test.json", "backtest3.json", "ablation.json"].map(soft))
+    .then(([acc, pltest, bt3, abl]) => { Object.assign(state, { acc, pltest, bt3, abl }); if (state.mode === "outlook" && !state.sel) refresh(); });
+}
 
-  const qm = new URLSearchParams(location.search).get("mode");
-  if (qm === "outlook" || qm === "trend") setMode(qm);
-  const fromHash = decodeURIComponent(location.hash.slice(1));
-  if (fromHash && (members.district[fromHash] || members.vacant.includes(fromHash))) select(fromHash);
-  else showOverview();
+// ── 주소 ↔ 화면 ────────────────────────────────────────
+// ?mode=outlook|trend|seat|redist|by (없으면 상황판, 지역구 이름만 있으면 의원) · #지역구
+const MODES = ["board", "outlook", "trend", "seat", "redist", "by"];
+const isMap = (m) => !["board", "by"].includes(m);
+const isKey = (k) => !!k && (k in state.outlook.district);
+function readURL() {
+  const m = new URLSearchParams(location.search).get("mode");
+  let key = ""; try { key = decodeURIComponent(location.hash.slice(1)); } catch {}
+  key = isKey(key) ? key : null;
+  return { mode: MODES.includes(m) ? m : key ? "seat" : "board", key };
+}
+function urlOf(mode, key) {
+  const u = new URL(location.href);
+  mode === "board" ? u.searchParams.delete("mode") : u.searchParams.set("mode", mode);
+  for (const x of ["env", "r", "uni"]) u.searchParams.delete(x);
+  if (mode === "outlook") {
+    const r = REGIONS.filter((g) => state.regAdj[g]).map((g) => g + ":" + state.regAdj[g]).join(",");
+    if (state.env !== state.outlook.env_default) u.searchParams.set("env", state.env);
+    if (r) u.searchParams.set("r", r);
+    if (state.uni) u.searchParams.set("uni", "1");
+  }
+  u.hash = key ? "#" + encodeURIComponent(key) : "";
+  return u.pathname + u.search + (key ? u.hash : "");
+}
+// 화면 이동은 모두 여기로: 주소를 남겨 두므로 휴대폰 '뒤로 가기'가 앞 화면으로 돌아감
+function go(mode, key = null, { fly = true, replace = false } = {}) {
+  const url = urlOf(mode, key);
+  if (url !== location.pathname + location.search + location.hash) {
+    history.replaceState({ ...history.state, y: scrollY, top: $("#panel").scrollTop }, "");
+    history[replace ? "replaceState" : "pushState"](replace ? history.state : {}, "", url);
+  }
+  apply(mode, key, fly);
+}
+function route(e) {
+  const { mode, key } = readURL();
+  if (e?.type === "hashchange" && mode === state.mode && key === state.sel) return;
+  if (mode === "outlook") loadScenario();
+  apply(mode, key, true);
+  if (!isMap(mode)) scrollTo(0, history.state?.y || 0);
+  else if (e?.type === "popstate" && !key) $("#panel").scrollTop = state.listScroll = history.state?.top || 0;
+}
+const PAGE_TITLE = { board: "2028 총선 상황판", outlook: "총선 판세", trend: "민주당 흐름", seat: "22대 국회의원", redist: "선거구 개편", by: "4·7 강릉 보궐선거" };
+function apply(mode, key, fly) {
+  const changed = mode !== state.mode || !document.body.dataset.ready;
+  document.body.dataset.ready = "1";
+  state.mode = mode;
+  document.body.dataset.page = mode;
+  document.body.classList.toggle("has-sel", !!key);
+  document.title = `${key ? key + " · " : ""}${PAGE_TITLE[mode]} · 어셈블리나우`;
+  $("#pageTitle").textContent = key ? `${key} ${PAGE_TITLE[mode]}` : PAGE_TITLE[mode];
+  $("#board").hidden = mode !== "board";
+  $("#by").hidden = mode !== "by";
+  $("#stage").hidden = !isMap(mode);
+  $$("#menu a").forEach((a) => { const on = a.dataset.go === mode || (mode === "by" && a.dataset.go === "board"); a.classList.toggle("on", on); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); });
+  hideTip();
+  if (!isMap(mode)) {
+    state.sel = null;
+    if (changed) scrollTo(0, 0);
+    return mode === "board" ? drawBoard() : drawBy();
+  }
+  if (changed) { state.party = null; state.grade = null; state.listScroll = 0; $("#parties").classList.remove("filtering"); if (matchMedia(NARROW).matches) scrollTo(0, 0); }
+  drawStrip();
+  state.sel = key;
+  ensureMap();
+  if (state.view === "pr" && (key || mode !== "seat")) switchView("geo");
+  $("[data-view=pr]").hidden = mode !== "seat";
+  if (changed) repaint();
+  highlightGeo(key, fly && state.view === "geo");
+  highlightHex(key);
+  key ? showDistrict(key) : showOverview();
+  sheetTo(key ? "half" : matchMedia(NARROW).matches ? (changed ? "half" : state.sheet || "half") : "half");
+  if (mode === "outlook" && changed && !methodHidden()) openWelcome();
+}
+// 자료가 늦게 도착했을 때 지금 화면을 다시 그림
+function refresh() {
+  if (!state.outlook) return;
+  if (state.mode === "board") return drawBoard();
+  if (state.mode === "by") return drawBy();
+  drawStrip(); repaint();
+  const y = $("#panel").scrollTop;
+  state.sel ? showDistrict(state.sel) : showOverview();
+  $("#panel").scrollTop = y;
+}
+function setupMenu() {
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("a[data-go]");
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || !state.outlook) return;
+    e.preventDefault();
+    if (a.dataset.env !== undefined) { state.regAdj = {}; state.uni = a.dataset.uni === "1"; applyEnv(+a.dataset.env); }
+    // 지역구를 보다가 다른 메뉴를 누르면 그 지역구를 그대로 들고 감
+    const keep = a.closest("#menu") && isMap(a.dataset.go) && isMap(state.mode) && a.dataset.go !== state.mode ? state.sel : null;
+    go(a.dataset.go, a.dataset.k || keep);
+  });
+}
+// 좁은 화면(휴대폰): 지도 위로 정보 창이 아래에서 올라옴
+const NARROW = "(max-width: 820px)";
+function sheetSizes() {
+  const h = $("#stage").clientHeight || innerHeight * 0.7;
+  return { peek: 92, half: Math.round(h * (state.sel ? 0.54 : 0.47)), full: Math.round(h - 10) };
+}
+function sheetTo(s) {
+  state.sheet = s;
+  const el = $("#sheet"), narrow = matchMedia(NARROW).matches;
+  el.style.height = narrow ? sheetSizes()[s] + "px" : "";
+  el.dataset.s = s;
+  $("#grab").setAttribute("aria-label", s === "full" ? "정보 창 줄이기" : "정보 창 크게 보기");
+}
+function setupSheet() {
+  const el = $("#sheet"), grab = $("#grab");
+  let drag = null;
+  grab.addEventListener("pointerdown", (e) => {
+    drag = { y: e.clientY, h: el.offsetHeight, t: e.timeStamp, moved: false };
+    grab.setPointerCapture(e.pointerId);
+    el.classList.add("dragging");
+  });
+  grab.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const z = sheetSizes(), dy = drag.y - e.clientY;
+    if (Math.abs(dy) > 5) drag.moved = true;
+    el.style.height = Math.max(z.peek, Math.min(z.full, drag.h + dy)) + "px";
+  });
+  const end = (e) => {
+    if (!drag) return;
+    el.classList.remove("dragging");
+    const z = sheetSizes(), order = ["peek", "half", "full"], dy = drag.y - e.clientY, v = dy / Math.max(1, e.timeStamp - drag.t);
+    const near = order.reduce((a, b) => Math.abs(z[b] - el.offsetHeight) < Math.abs(z[a] - el.offsetHeight) ? b : a);
+    const from = order.indexOf(state.sheet || "half");
+    drag.moved ? sheetTo(Math.abs(v) > 0.5 ? order[Math.max(0, Math.min(2, from + Math.sign(v)))] : near) : sheetTo(state.sheet === "half" ? "full" : "half");
+    drag = null;
+  };
+  grab.addEventListener("pointerup", end);
+  grab.addEventListener("pointercancel", end);
+  grab.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); sheetTo(state.sheet === "half" ? "full" : "half"); } });
+  new ResizeObserver(() => { if (!drag) sheetTo(state.sheet || "half"); }).observe($("#stage"));   // 위 띠 높이·화면 방향이 바뀌면 다시 맞춤
 }
 
 // 고정 띠 높이를 CSS 변수로(패널·지도 높이 계산용)
@@ -177,14 +305,9 @@ function drawParties() {
 }
 
 // 예상 격차 = 지역구 성향 + 전국 분위기 → 승리 확률 → 등급 (scripts/build_outlook.py 와 같은 기준)
-// 승리 확률 = Φ(예상 격차 / σ), σ는 과거 총선 검증으로 정한 값(민주 불리 쪽 5.0 · 유리 쪽 7.5, scripts/calibrate.py)
-function erf(x) {   // Abramowitz–Stegun 7.1.26 (오차 1.5e-7)
-  const t = 1 / (1 + 0.3275911 * Math.abs(x));
-  const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
-  return x < 0 ? -y : y;
-}
-const probOf = (m) => { const [l, r] = state.outlook?.sigma || [5, 7.5]; return 0.5 * (1 + erf(m / (m < 0 ? l : r) / Math.SQRT2)); };
-const gradeOf = (m) => { const p = probOf(m); return p >= 0.9 ? "우세" : p >= 0.7 ? "경합우세" : p > 0.3 ? "경합" : p > 0.1 ? "경합열세" : "열세"; };
+// 승리 확률 = Φ(예상 격차 / σ) — 식은 model.js, σ는 과거 총선 검증으로 정한 값(scripts/calibrate.py)
+const probOf = (m) => MODEL.prob(m, state.outlook?.sigma);
+const gradeOf = (m) => MODEL.gradeOf(probOf(m));
 const pct = (m) => { const p = Math.round(probOf(m) * 100); return p >= 99 ? "99% 이상" : p <= 1 ? "1% 미만" : p + "%"; };
 // 등급 경계를 예상 격차로: 확률 90·70·30·10% 지점
 const GRADE_CUTS = () => { const [l, r] = state.outlook?.sigma || [5, 7.5]; return [1.2816 * r, 0.5244 * r, -0.5244 * l, -1.2816 * l].map((x) => Math.round(x * 10) / 10); };
@@ -195,49 +318,74 @@ function gradeRange(i) {
 const GRADE_PROB = ["90% 이상", "70~90%", "30~70%", "10~30%", "10% 미만"];
 // 권역: 시도 → 수도권·충청·호남·부울경·대구·경북·강원·제주 (outlook.json region)
 const regionOf = (key) => state.outlook?.region?.[key.split(" ")[0]] || "";
-const REGIONS = ["수도권", "충청", "호남", "부울경", "대구·경북", "강원·제주"];
+const REGIONS = MODEL.REGIONS;
 // 시나리오 링크: 전국 분위기·권역 조정을 주소에 담아 그대로 공유 (?mode=outlook&env=3&r=부울경:-2,호남:1)
 function loadScenario() {
   const q = new URLSearchParams(location.search), o = state.outlook;
-  const clamp = (x, a) => Math.max(-a, Math.min(a, Math.round(x * 2) / 2));
+  const clamp = (x, a) => Math.max(-a, Math.min(a, Math.round(x * 10) / 10));
   const env = parseFloat(q.get("env"));
+  state.regAdj = {};
   for (const part of (q.get("r") || "").split(",")) {
     const [g, v] = part.split(":");
     if (REGIONS.includes(g) && isFinite(+v) && +v) state.regAdj[g] = clamp(+v, 10);
   }
-  if (Object.keys(state.regAdj).length) state.regOpen = true;
+  state.uni = q.get("uni") === "1";
+  if (Object.keys(state.regAdj).length || state.uni) state.regOpen = true;
   applyEnv(isFinite(env) ? clamp(env, 15) : o.env_default);
 }
-function saveScenario() {
-  const u = new URL(location.href);
-  state.env !== state.outlook.env_default ? u.searchParams.set("env", state.env) : u.searchParams.delete("env");
-  const r = REGIONS.filter((g) => state.regAdj[g]).map((g) => g + ":" + state.regAdj[g]).join(",");
-  r ? u.searchParams.set("r", r) : u.searchParams.delete("r");
-  history.replaceState(null, "", u);
-}
+function saveScenario() { history.replaceState(history.state, "", urlOf(state.mode, state.sel)); }
 function scenarioText() {
   const r = REGIONS.filter((g) => state.regAdj[g]).map((g) => `${g} ${signed(state.regAdj[g])}`);
-  return `전국 분위기 ${envLabel(state.env)}${r.length ? " · " + r.join(" · ") : ""}`;
+  return `전국 분위기 ${envLabel(state.env)}${r.length ? " · " + r.join(" · ") : ""}${state.uni ? " · 보수 단일화" : ""}`;
 }
 
 function applyEnv(env) {
   state.env = env;
-  for (const [k, d] of Object.entries(state.outlook.district)) {
+  const o = state.outlook;
+  for (const [k, d] of Object.entries(o.district)) {
     d.adj = state.regAdj[regionOf(k)] || 0;
-    d.exp = Math.round((d.lean + env + d.adj) * 10) / 10;
+    d.cut = state.uni ? Math.round(o.uni.t * d.x * 10) / 10 : 0;      // 보수 단일화로 상대 쪽에 더해질 몫
+    d.exp = MODEL.expected(o, k, env, state.regAdj, state.uni);
     d.grade = gradeOf(d.exp);
   }
-  for (const f of state.geo.features) f.properties.grade = state.outlook.district[f.properties.key]?.grade || "";
+  tagGeo();
+}
+// 지도 조각에 지금 색칠 기준 값을 붙임
+function tagGeo() {
+  if (!state.geo) return;
+  for (const f of state.geo.features) {
+    const k = f.properties.key;
+    Object.assign(f.properties, { grade: state.outlook.district[k]?.grade || "", tcls: state.trend?.district[k]?.cls || "", rst: state.redist?.district[k]?.st || "" });
+  }
   state.map?.getSource("d")?.setData(state.geo);
 }
 
-// 머리띠: 현재 의원 모드 = 지금 국회 의석 · 판세 모드 = 다음 총선 예상(지역구)
-const BRAND = { seat: ["제22대 국회", "지역구 지도"], outlook: ["다음 총선 판세 · 지역구 254석", "총선 판세"],
-                trend: ["최근 6년 · 민주당에 좋아진 곳 / 나빠진 곳", "민주당 흐름"] };
-function setBrand(m) {
-  const [eye, title] = BRAND[m];
-  $(".brand h1").textContent = title;
-  $(".brand .eyebrow").innerHTML = m === "seat" ? `${eye} · <span id="asof">${esc(state.members.fetched.replace(/-/g, ".") + " 기준")}</span>` : esc(eye);
+// 머리띠: 화면마다 요약 막대 + 골라 보기 단추
+function drawStrip() {
+  const m = state.mode;
+  if (m === "outlook") drawGrades();
+  else if (m === "trend") drawTrendBar();
+  else if (m === "redist") drawRedistBar();
+  else { drawParties(); drawScore(); $(".majority").textContent = "과반 150"; if (state.party) setParty(state.party); }
+  if (state.grade) markGrade();
+}
+const markGrade = () => $$("#parties button").forEach((b) => { b.classList.toggle("on", b.dataset.g === state.grade); b.setAttribute("aria-pressed", b.dataset.g === state.grade); });
+// 5단계 단추(판세·흐름·선거구 공통): 누르면 그 단계만 표시
+function gradeButtons(list, count) {
+  $("#parties").innerHTML = list.map(([g, c]) =>
+    `<button data-g="${g}" style="--c:${c}" aria-pressed="false"><i style="background:${c}"></i>${g} <b>${count(g)}</b></button>`).join("");
+  $("#parties").onclick = (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    setGrade(state.grade === b.dataset.g ? null : b.dataset.g);
+  };
+}
+function drawRedistBar() {
+  const d = Object.values(state.redist?.district || {}), n = (c) => d.filter((x) => x.st === c).length;
+  $(".majority").textContent = "254곳";
+  $("#leadL").innerHTML = `<i style="background:${RCLS_COLOR["넘침"]}"></i>인구 넘침 <b>${n("넘침")}</b>`;
+  $("#leadR").innerHTML = `<b>${n("모자람")}</b> 모자람<i style="background:${RCLS_COLOR["모자람"]}"></i>`;
+  $("#seatbar").innerHTML = RCLS.map(([c, col]) => n(c) ? `<span style="flex:${n(c)};background:${col}" title="${c} ${n(c)}곳"></span>` : "").join("");
+  gradeButtons(RCLS, n);
 }
 function drawOutlookScore() {
   if (!state.outlook) return;
@@ -251,14 +399,8 @@ function drawOutlookScore() {
 
 // 판세 모드의 띠: 우세~열세 버튼(누르면 그 등급만 표시)
 function drawGrades() {
-  const n = (g) => Object.values(state.outlook?.district || {}).filter((d) => d.grade === g).length;
   drawOutlookScore();
-  $("#parties").innerHTML = GRADES.map(([g, c]) =>
-    `<button data-g="${g}" style="--c:${c}" aria-pressed="false"><i style="background:${c}"></i>${g} <b>${n(g)}</b></button>`).join("");
-  $("#parties").onclick = (e) => {
-    const b = e.target.closest("button"); if (!b) return;
-    setGrade(state.grade === b.dataset.g ? null : b.dataset.g);
-  };
+  gradeButtons(GRADES, (g) => Object.values(state.outlook.district).filter((d) => d.grade === g).length);
 }
 
 // 흐름 모드의 띠: 오름·내림 곳 수 + 5단계 버튼(누르면 그 단계만 표시)
@@ -266,57 +408,28 @@ function drawTrendBar() {
   const d = Object.values(state.trend?.district || {});
   const n = (c) => d.filter((x) => x.cls === c).length;
   $(".majority").textContent = `${d.length}곳`;
-  $("#leadL").innerHTML = `<i style="background:#1F5BC4"></i>민주당에 좋아진 곳 <b>${d.filter((x) => x.cls.endsWith("좋아짐")).length}</b>`;
+  $("#leadL").innerHTML = `<i style="background:#1F5BC4"></i>좋아진 곳 <b>${d.filter((x) => x.cls.endsWith("좋아짐")).length}</b>`;
   $("#leadR").innerHTML = `<b>${d.filter((x) => x.cls.endsWith("나빠짐")).length}</b> 나빠진 곳<i style="background:#E2333C"></i>`;
   $("#seatbar").innerHTML = TCLS.map(([c, col]) => n(c) ? `<span style="flex:${n(c)};background:${col}" title="${c} ${n(c)}곳"></span>` : "").join("");
-  $("#parties").innerHTML = TCLS.map(([c, col]) =>
-    `<button data-g="${c}" style="--c:${col}" aria-pressed="false"><i style="background:${col}"></i>${c} <b>${n(c)}</b></button>`).join("");
-  $("#parties").onclick = (e) => {
-    const b = e.target.closest("button"); if (!b) return;
-    setGrade(state.grade === b.dataset.g ? null : b.dataset.g);
-  };
+  gradeButtons(TCLS, n);
 }
 
 function setGrade(g) {
   state.grade = g;
   $("#parties").classList.toggle("filtering", !!g);
-  $$("#parties button").forEach((b) => { b.classList.toggle("on", b.dataset.g === g); b.setAttribute("aria-pressed", b.dataset.g === g); });
+  markGrade();
   repaint();
-  if (state.mode === "outlook" && !state.sel && state.outlook) { state.listScroll = 0; showOutlookOverview(); }
-  if (state.mode === "trend" && !state.sel && state.trend) { state.listScroll = 0; showTrendOverview(); }
+  state.listScroll = 0;
+  if (state.sel) go(state.mode, null); else showOverview();
 }
 
-// ── 색칠 기준: 현재 의원 / 판세 / 흐름 ─────────────────────
+// ── 자판: 지역구를 연 채로 ← → 다음 지역구 · Esc 목록 ─────────
 document.addEventListener("keydown", (e) => {
-  if (state.mode === "seat" || !state.sel || e.target.closest("input")) return;
+  if (!isMap(state.mode) || !state.sel || $("#method") || e.target.closest("input, select, textarea")) return;
   if (e.key === "Escape") clearSelection();
-  if (e.key === "ArrowLeft" || e.key === "ArrowUp") $("#prevK")?.click();
-  if (e.key === "ArrowRight" || e.key === "ArrowDown") { $("#nextK")?.click(); }
+  if (e.key === "ArrowLeft") $("#prevK")?.click();
+  if (e.key === "ArrowRight") $("#nextK")?.click();
 });
-function setupMode() {
-  $(".seg.mode").addEventListener("click", (e) => {
-    const b = e.target.closest("button[data-mode]");
-    if (b) setMode(b.dataset.mode);
-  });
-}
-function setMode(m) {
-  state.mode = m;
-  $$(".seg.mode button").forEach((b) => { b.classList.toggle("on", b.dataset.mode === m); b.setAttribute("aria-pressed", b.dataset.mode === m); });
-  const u = new URL(location.href);
-  m !== "seat" ? u.searchParams.set("mode", m) : u.searchParams.delete("mode");
-  history.replaceState(null, "", u);
-  refreshMode();
-}
-function refreshMode() {
-  state.party = null; state.grade = null;
-  $("#parties").classList.remove("filtering");
-  setBrand(state.mode);
-  if (state.mode === "outlook") drawGrades();
-  else if (state.mode === "trend") drawTrendBar();
-  else { drawParties(); drawScore(); $(".majority").textContent = "과반 150"; }
-  repaint();
-  state.sel ? select(state.sel, false) : showOverview();
-}
 // 지도·육각형 색 다시 칠하기
 function repaint() {
   if (state.map?.getLayer("fill")) state.map.setPaintProperty("fill", "fill-color", fillExpr());
@@ -348,24 +461,58 @@ function fillExpr() {
     g.push("#B8BBC2");
     return g;
   }
+  if (state.mode === "redist") {
+    const g = ["match", ["get", "rst"]];
+    for (const [k] of RCLS) g.push(k, rpaint(k));
+    g.push("#D5D8DD");
+    return g;
+  }
   const e = ["match", ["get", "party"]];
   for (const p of [...Object.keys(PARTY_COLOR), "공석"]) e.push(p, paint(p));
   e.push(state.party ? OFF : "#B8BBC2");
   return e;
 }
 
+// 지도 부품과 경계 자료(약 3MB)는 지도 화면에 처음 들어올 때만 받음 — 상황판은 가볍게
+let mapJob = null;
+function ensureMap() {
+  if (mapJob) { requestAnimationFrame(() => state.map?.resize()); return mapJob; }
+  $("#map").innerHTML = `<p class="loading">지도를 불러오는 중이에요</p>`;
+  const v = BUILD ? "?v=" + BUILD : "";
+  const lib = new Promise((ok, no) => {
+    const css = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "vendor/maplibre-gl.css" + v });
+    document.head.prepend(css);
+    document.head.append(Object.assign(document.createElement("script"), { src: "vendor/maplibre-gl.js" + v, onload: ok, onerror: no }));
+  });
+  mapJob = Promise.all([load("districts.geojson"), load("sido.geojson"), load("hex.json"), lib]).then(([geo, sido, hexes]) => {
+    for (const f of geo.features) f.properties.party = state.members.district[f.properties.key]?.party || "공석";
+    Object.assign(state, { geo, sido, hexes });
+    tagGeo();
+    $("#map").innerHTML = "";
+    drawGeo(); drawHex(); drawPR();
+    if (state.sel) highlightHex(state.sel);
+  }).catch(() => {
+    mapJob = null;
+    $("#map").innerHTML = `<p class="loading">지도를 불러오지 못했어요 <button class="clear" onclick="ensureMap()">다시 받기</button></p>`;
+  });
+  return mapJob;
+}
+// 좁은 화면에서는 아래 정보 창이 지도를 가리므로 그만큼 위로 맞춤
+const mapPad = (p) => matchMedia(NARROW).matches ? { top: 14, left: 14, right: 14, bottom: Math.min(sheetSizes().half, $("#map").offsetHeight * 0.55) + 14 } : p;
+const KOREA_PAD = { top: 64, bottom: 24, left: 24, right: 24 };
+
 function drawGeo() {
   const map = new maplibregl.Map({
     container: "map",
     style: { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#eef0f1" } }] },
     bounds: KOREA,
-    fitBoundsOptions: { padding: { top: 64, bottom: 24, left: 24, right: 24 } },
-    minZoom: 5, maxZoom: 13,
+    fitBoundsOptions: { padding: mapPad(KOREA_PAD) },
+    minZoom: 4, maxZoom: 13,
     dragRotate: false, pitchWithRotate: false,
     attributionControl: { compact: true, customAttribution: "선거구 경계 © 오마이뉴스 · 독도 해안선 © OpenStreetMap 기여자" },
   });
   map.touchZoomRotate.disableRotation();
-  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+  if (!matchMedia("(pointer: coarse)").matches) map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");   // 손가락으로는 벌려서 확대
   state.map = map;
 
   // 화면 크기가 바뀌면 다시 맞춤(사용자가 지도를 움직이기 전까지는 전국이 다 보이게)
@@ -374,7 +521,7 @@ function drawGeo() {
   map.on("wheel", () => (touched = true));
   new ResizeObserver(() => {
     map.resize();
-    if (!touched && !state.sel) map.fitBounds(KOREA, { padding: { top: 64, bottom: 24, left: 24, right: 24 }, duration: 0 });
+    if (!touched && !state.sel && $("#map").offsetHeight) map.fitBounds(KOREA, { padding: mapPad(KOREA_PAD), duration: 0 });
   }).observe($("#map"));
 
   map.on("load", () => {
@@ -396,7 +543,7 @@ function drawGeo() {
     dokdo.addEventListener("click", () => select("경북 포항시남구울릉군", false));
     // 서도 서쪽 끝 바로 옆(울릉도 쪽)에 붙임 — 섬 모양을 가리지 않고, 휴대폰 좁은 화면에서도 오른쪽 끝에 잘리지 않게
     new maplibregl.Marker({ element: dokdo, anchor: "right", offset: [-4, 0] }).setLngLat([131.8600, 37.2415]).addTo(map);
-    // 출처 상자는 접힌 채로 시작(펼쳐져 있으면 휴대폰에서 '현재 의원·판세' 버튼을 가림) · ⓘ 누르면 펼쳐짐
+    // 출처 상자는 접힌 채로 시작(펼쳐져 있으면 휴대폰에서 지도를 가림) · ⓘ 누르면 펼쳐짐
     map.getContainer().querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
 
     map.on("mousemove", "fill", (e) => {
@@ -427,7 +574,7 @@ function highlightGeo(key, fly) {
   const map = state.map;
   if (!map?.getLayer("sel")) return;
   map.setFilter("sel", ["==", ["get", "key"], key || ""]);
-  if (key && fly) map.fitBounds(bboxOf(key), { padding: { top: 80, bottom: 40, left: 40, right: 40 }, maxZoom: 9.5, duration: 800 });
+  if (key && fly) map.fitBounds(bboxOf(key), { padding: mapPad({ top: 80, bottom: 40, left: 40, right: 40 }), maxZoom: 9.5, duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 800 });
 }
 
 // ── 육각형 지도 ─────────────────────────────────────────
@@ -545,15 +692,17 @@ function hemicycle() {
 function showOverview() {
   if (state.mode === "outlook") return showOutlookOverview();
   if (state.mode === "trend") return showTrendOverview();
+  if (state.mode === "redist") return showRedistOverview();
   const rows = [...state.counts].sort((a, b) => (a.party === "공석") - (b.party === "공석") || b.total - a.total);
   $("#panel").innerHTML = `
     <h2 class="ov-title">지금 국회는</h2>
-    <p class="ov-sub">지역구를 누르면 그 지역 의원이 나와요.</p>
+    <p class="ov-sub">지도에서 지역구를 누르면 그 지역 의원이 나와요.</p>
     ${hemicycle()}
     <table class="table">
       <thead><tr><th>정당</th><th>지역구</th><th>비례</th><th>합계</th></tr></thead>
       <tbody>${rows.map((x) => `<tr data-p="${esc(x.party)}"><td><i style="background:${colorOf(x.party)};${x.party === "공석" ? "box-shadow:inset 0 0 0 1px #888" : ""}"></i>${esc(x.party)}</td><td>${x.district}</td><td>${x.pr || "–"}</td><td>${x.total}</td></tr>`).join("")}</tbody>
-    </table>`;
+    </table>
+    <p class="src">국회 열린국회정보 ${esc(state.members.fetched.replace(/-/g, "."))} 기준</p>`;
   $("#panel tbody").addEventListener("click", (e) => {
     const r = e.target.closest("tr"); if (r) setParty(state.party === r.dataset.p ? null : r.dataset.p);
   });
@@ -561,32 +710,80 @@ function showOverview() {
 }
 
 // ── 선택 / 의원 정보 ───────────────────────────────────
-// fly: 검색·주소로 고른 경우 그 지역구로 지도 이동
-function select(key, fly = true) {
-  state.sel = key;
-  highlightGeo(key, fly && state.view === "geo");
-  highlightHex(key);
-  history.replaceState(null, "", "#" + encodeURIComponent(key));
+// fly: 검색·목록으로 고른 경우 그 지역구로 지도 이동 · step: 목록에서 다음·이전으로 넘길 때는 '뒤로 가기'에 쌓지 않음
+function select(key, fly = true, step = false) {
+  if (!state.sel) state.listScroll = $("#panel").scrollTop;
+  const first = !state.sel;
+  go(state.mode, key, { fly, replace: step });
+  if (first) history.replaceState({ fromList: true }, "");
+}
+function clearSelection() {
+  if (history.state?.fromList) history.back();       // 목록에서 들어왔으면 그대로 되돌아감
+  else go(state.mode, null, { replace: true });
+}
+const backBtn = () => `<button class="back" id="back">← 전체 현황</button>`;
+const bindBack = () => $("#back").addEventListener("click", clearSelection);
+// 목록 앞뒤로 넘기는 단추(판세·흐름·선거구 공통)
+function bindStep(key) {
+  bindBack();
+  const list = state.list || [], i = list.indexOf(key);
+  $("#prevK")?.addEventListener("click", () => select(list[i - 1], true, true));
+  $("#nextK")?.addEventListener("click", () => select(list[i + 1], true, true));
+  $("#panel").scrollTop = 0;
+}
+
+function showDistrict(key) {
   const m = state.members.district[key];
   if (state.mode === "outlook") return showOutlook(key, m);
   if (state.mode === "trend") return showTrend(key, m);
+  if (state.mode === "redist") return showRedist(key, m);
   if (m) return showMember(m, key);
   $("#panel").innerHTML = `${backBtn()}<p class="where"><span>지역구</span><b>${esc(key)}</b></p>
-    <div class="vacant"><b>공석</b> — 재보궐선거 전까지 이 지역구의 국회의원이 없어요.</div>
+    <div class="vacant"><b>지금은 공석이에요.</b> ${byOf(key) ? `2027년 4월 7일 보궐선거로 새 의원을 뽑아요.` : "재·보궐선거 전까지 이 지역구의 국회의원이 없어요."}</div>
+    ${byOf(key) ? `<a class="linkrow" href="?mode=by" data-go="by">보궐선거 화면 보기</a>` : ""}
+    ${toolsHTML(key)}
     ${electionHTML(key, null)}`;
   bindBack();
+  $("#panel").scrollTop = 0;
 }
+// 지금 등록 중인 재·보궐선거가 있는 지역구인지
+const byOf = (key) => state.cand?.elections.find((e) => e.date < "2028-01-01" && e.district[key]);
 
-function clearSelection() {
-  state.sel = null;
-  highlightGeo(null);
-  highlightHex(null);
-  history.replaceState(null, "", location.pathname + location.search);
-  showOverview();
+// ── 지역구 도구: 관심 · 브리핑 · 카드 · 링크 ─────────────────
+const FAV_KEY = "favs";
+function favs() { try { return JSON.parse(localStorage.getItem(FAV_KEY) || "[]").filter(isKey); } catch { return []; } }
+function toggleFav(key) {
+  const f = favs(), on = !f.includes(key);
+  try { localStorage.setItem(FAV_KEY, JSON.stringify(on ? [...f, key] : f.filter((k) => k !== key))); } catch {}
+  return on;
 }
-
-const backBtn = () => `<button class="back" id="back">← 전체 현황</button>`;
-const bindBack = () => $("#back").addEventListener("click", clearSelection);
+const toolsHTML = (key) => {
+  const on = favs().includes(key);
+  return `<div class="tools" data-k="${esc(key)}">
+    <button data-act="fav" aria-pressed="${on}">${on ? "관심 지역구 빼기" : "관심 지역구 담기"}</button>
+    <a href="brief.html#${encodeURIComponent(key)}" target="_blank" rel="noopener">1쪽 브리핑</a>
+    <button data-act="card">카드 그림</button>
+    <button data-act="link">링크 복사</button>
+  </div>`;
+};
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 2600);
+}
+async function copyLink(url, msg) {
+  try { await navigator.clipboard.writeText(url); toast(msg); } catch { prompt("이 주소를 복사하세요", url); }
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest(".tools [data-act]"); if (!b) return;
+  const key = b.closest(".tools").dataset.k;
+  if (b.dataset.act === "fav") {
+    const on = toggleFav(key);
+    b.setAttribute("aria-pressed", on); b.textContent = on ? "관심 지역구 빼기" : "관심 지역구 담기";
+    toast(on ? "상황판의 관심 지역구에 담았어요" : "관심 지역구에서 뺐어요");
+  }
+  if (b.dataset.act === "link") copyLink(location.href, "링크를 복사했어요");
+  if (b.dataset.act === "card") saveCard(key, b);
+});
 
 function showMember(m, key) {
   const age = m.birth ? Math.floor((Date.now() - new Date(m.birth)) / 31557600000) : null;
@@ -610,14 +807,12 @@ function showMember(m, key) {
       ${m.tel ? `<li><span>전화</span>${esc(m.tel)}</li>` : ""}
       ${m.home ? `<li><span>홈페이지</span><a href="${esc(m.home)}" target="_blank" rel="noopener">${esc(m.home.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a></li>` : ""}
     </ul>
+    ${key ? toolsHTML(key) : ""}
     ${key ? electionHTML(key, m.name) : ""}
-    ${key && state.outlook ? `<button class="to-outlook" id="toOutlook">이 지역구 판세 · 민주당 지역위원장 보기 →</button>` : ""}`;
-  bindBack();
-  $("#toOutlook")?.addEventListener("click", () => setMode("outlook"));
-  if (window.matchMedia("(max-width: 1080px)").matches) {
-    const y = $("#panel").getBoundingClientRect().top + scrollY - $("#bar").offsetHeight - 12;
-    window.scrollTo({ top: y, behavior: "smooth" });
-  }
+    ${key ? `<a class="linkrow" href="?mode=outlook" data-go="outlook" data-k="${esc(key)}">이 지역구 판세와 지역위원장 보기</a>` : ""}`;
+  key ? bindBack() : $("#back").addEventListener("click", showOverview);
+  $("#panel").scrollTop = 0;
+  sheetTo("half");
 }
 
 // ── SNS ───────────────────────────────────────────────
@@ -732,7 +927,7 @@ function openWelcome() {
     <h2 id="w-title">판세 지도 보는 법</h2>
     <ol class="w-steps">
       <li><b>지도 색</b> 지역구별 예상 승패 <span class="w-sw"><i style="background:#1F5BC4"></i>민주 우세 <i style="background:#F0C24B"></i>접전 <i style="background:#E2333C"></i>열세</span></li>
-      <li><b>전국 분위기</b> 다음 총선 분위기를 골라 보세요 — 버튼이나 막대를 움직이면 지도와 의석이 바로 바뀌어요</li>
+      <li><b>전국 분위기</b> 버튼이나 막대로 다음 총선 분위기를 고르면 지도와 의석이 바로 바뀌어요</li>
       <li><b>예상 의석</b> 그 분위기에서 민주 계열이 얻을 지역구 수 · 지역구를 누르면 승리 확률이 나와요</li>
     </ol>
     <p class="w-note">2024.4.10 총선 · 2025.6.3 대선 · 2026.6.3 지방선거 결과로 계산 · 과거 총선을 미리 맞혀 본 적중률 ${hitText()}</p>
@@ -757,20 +952,19 @@ function openMethod(auto = false) {
   box.id = "method";
   box.innerHTML = `<div class="m-card" role="dialog" aria-modal="true" aria-labelledby="m-title">
     <button class="m-x" aria-label="닫기">×</button>
-    <p class="m-kicker">METHODOLOGY</p>
     <h2 id="m-title">판세 산출 방법</h2>
     <p class="m-lead">미국·호주 선거 분석에서 쓰는 방식을 22대 254개 지역구에 맞춰 적용</p>
 
     <div class="m-eq">
-      <div><small>STEP 1</small><b>지역구 성향</b><em>Cook PVI 방식</em></div>
+      <div><small>1</small><b>지역구 성향</b><em>Cook PVI 방식</em></div>
       <i>+</i>
-      <div><small>STEP 2</small><b>전국 분위기</b><em>스윙 계산 방식</em></div>
+      <div><small>2</small><b>전국 분위기</b><em>스윙 계산 방식</em></div>
       <i>=</i>
-      <div class="m-res"><small>STEP 3</small><b>예상 격차</b><em>→ 승리 확률 → 등급</em></div>
+      <div class="m-res"><small>3</small><b>예상 격차</b><em>→ 승리 확률 → 등급</em></div>
     </div>
 
     <section>
-      <h3><span>1</span>지역구 성향 — 미국 Cook Political Report ‘PVI’</h3>
+      <h3><span>1</span>지역구 성향: 미국 Cook Political Report의 PVI 방식</h3>
       <ul>
         <li>PVI(Partisan Voter Index, 정당 성향 지수): 미국에서 지역구가 전국 평균보다 어느 당 쪽으로 몇 %p 기우는지 나타내는 지수</li>
         <li>표기: <b>D+5</b> = 전국보다 민주당(Democratic) 쪽으로 5%p · <b>R+3</b> = 공화당(Republican) 쪽으로 3%p · EVEN = 전국과 같음</li>
@@ -779,7 +973,7 @@ function openMethod(auto = false) {
       </ul>
     </section>
     <section>
-      <h3><span>2</span>전국 분위기 — 호주 ABC Antony Green ‘스윙 계산기’</h3>
+      <h3><span>2</span>전국 분위기: 호주 ABC Antony Green의 스윙 계산기 방식</h3>
       <ul>
         <li>스윙(swing): 전국 지지율이 한쪽으로 움직인 폭 · 이 폭을 입력하면 모든 지역구에 똑같이 더해 결과를 다시 계산하는 방식</li>
         <li><b>이 지도</b>: 판세 현황의 막대 · 기본값 ${signed(o.env_default)} = 최근 세 선거 전국 평균 격차(${["g22", "p21", "l9"].map((e) => signed((o.env_parts || o.national)[e])).join(" · ")})의 평균${o.env_parts ? " · 2026 지방선거는 더불어민주당 표 기준(비례 정당 합은 총선 지역구 대결보다 민주 쪽으로 크게 나와서, 2024 비례 합 +14.3 vs 지역구 +6.4)" : ""}</li>
@@ -788,7 +982,7 @@ function openMethod(auto = false) {
     <section>
       <h3><span>3</span>예상 격차 → 승리 확률 → 등급</h3>
       <ul>
-        <li>승리 확률: 과거 총선에서 예상 격차가 이만큼이던 지역구가 실제로 몇 % 이겼는지를 공식으로 만든 값 (미국 FiveThirtyEight·Economist 예측 모델과 비슷한 원리 — 과거 예측 오차로 확률을 냄)</li>
+        <li>승리 확률: 과거 총선에서 예상 격차가 이만큼이던 지역구가 실제로 몇 % 이겼는지를 공식으로 만든 값 (미국 FiveThirtyEight·Economist 예측 모델처럼 과거 예측 오차로 확률을 냄)</li>
         <li>계산: 정규분포 Φ(예상 격차 ÷ σ) · σ = 예측이 빗나가는 정도 · 민주 불리 쪽 ${(o.sigma || [5, 7.5])[0]} · 유리 쪽 ${(o.sigma || [5, 7.5])[1]}(불리한 곳은 예상보다 더 크게 지는 일이 많아 따로 맞춤)</li>
         <li>예: 예상 격차 +3 → ${pct(3)} · +6 → ${pct(6)} · −3 → ${pct(-3)}</li>
       </ul>
@@ -796,10 +990,10 @@ function openMethod(auto = false) {
     </section>
 
     <section>
-      <h3><span>4</span>예상 의석 — 모의 선거 2,000번</h3>
+      <h3><span>4</span>예상 의석: 모의 선거 2,000번</h3>
       <ul>
         <li>지역구마다 승리 확률대로 모의 선거를 2,000번 치러 민주 계열 지역구 의석을 셈 · 평균 = 예상 의석, 가운데 80% = 범위 (FiveThirtyEight·Economist 의석 전망과 비슷한 원리)</li>
-        <li>한 권역이 통째로 같이 움직이는 일을 반영해 권역별로 ±${o.sigma_region || 4}%p씩 함께 흔듦 — 이 폭을 빼면 범위가 너무 좁아져 과거 실제 의석이 범위 밖으로 나감</li>
+        <li>한 권역이 통째로 같이 움직이는 일을 반영해 권역별로 ±${o.sigma_region || 4}%p씩 함께 흔듦. 이 폭을 빼면 범위가 너무 좁아져 과거 실제 의석이 범위 밖으로 나감</li>
       </ul>
       ${state.cal?.seats ? (() => { const sv = { ...(state.bt3 ? { 2016: state.bt3.seats } : {}), ...state.cal.seats }; return `<div class="m-stats m-stats3">
         ${Object.keys(sv).sort().map((y) => { const v = sv[y], inside = v.lo <= v.actual && v.actual <= v.hi; return `<div class="${inside ? "" : "miss"}"><b>${v.actual}<small>석</small></b><span>${y} 총선 실제<br>예상 ${Math.round(v.mean)}석 · 범위 ${v.lo}~${v.hi}<br>${inside ? "범위 안" : "범위 밖"}</span></div>`; }).join("")}
@@ -807,7 +1001,7 @@ function openMethod(auto = false) {
     </section>
 
     <section class="m-check">
-      <h3>검증 — 과거 총선 세 번을 미리 맞혀 보기 (시간 순)</h3>
+      <h3>검증: 과거 총선 세 번을 미리 맞혀 보기 (시간 순)</h3>
       <p>예측할 총선 이전 선거만으로 같은 방식으로 계산해 실제 총선 결과와 대조 · 전국 분위기는 그해 실제 값 · 승리 확률 공식은 2020·2024로만 정했으므로 2016은 처음 보는 선거로 시험한 셈</p>
       <div class="m-tbl m-dates"><table>
         <tr><th></th><th>총선</th><th>대선</th><th>지방선거<br><small>광역비례 정당 투표</small></th><th>→ 맞혀 본 총선</th></tr>
@@ -871,27 +1065,10 @@ function openMethod(auto = false) {
 
 // 예상 의석: 권역마다 함께 흔들리는 폭(sigma_region) + 지역구 승리 확률로 2000번 모의 선거 → 평균·80% 범위
 // 같은 입력이면 같은 숫자가 나오도록 씨앗 고정 난수(mulberry32)
-function seatSim(n = 2000) {
-  const o = state.outlook, sr = o.sigma_region || 4;
-  const key = state.env + "|" + JSON.stringify(state.regAdj);
-  if (state.simKey === key) return state.simRes;
-  let a = 20280412;
-  const rnd = () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
-  const ds = Object.entries(o.district).map(([k, d]) => [REGIONS.indexOf(regionOf(k)), d.exp]);
-  const sims = [];
-  for (let i = 0; i < n; i++) {
-    const sh = REGIONS.map(() => gauss() * sr);
-    let w = 0;
-    for (const [r, x] of ds) if (rnd() < probOf(x + (sh[r] || 0))) w++;
-    sims.push(w);
-  }
-  sims.sort((x, y) => x - y);
-  const half = Math.floor(ds.length / 2) + 1;
-  const res = { mean: Math.round(sims.reduce((x, y) => x + y, 0) / n), lo: sims[Math.floor(n * 0.1)], hi: sims[Math.floor(n * 0.9)], total: ds.length,
-                half, maj: Math.round(sims.filter((w) => w >= half).length / n * 100) };
-  state.simKey = key; state.simRes = res;
-  return res;
+function seatSim() {
+  const key = state.env + "|" + JSON.stringify(state.regAdj) + state.uni;
+  if (state.simKey !== key) { state.simKey = key; state.simRes = MODEL.simulate(state.outlook, state.env, state.regAdj, state.uni); }
+  return state.simRes;
 }
 function seatHTML() {
   const s = seatSim(), half = s.half, pc = (x) => (x / s.total * 100).toFixed(1) + "%";
@@ -926,7 +1103,7 @@ function checkHTML(cards) {
         <div><b>${r(h.r2020, h.n2020)}<small>%</small></b><span>2차 · 2020 총선<br>${h.n2020}곳 중 ${h.r2020}곳 적중</span></div>
         <div><b>${r(h.r2024, h.n2024)}<small>%</small></b><span>3차 · 2024 총선<br>${h.n2024}곳 중 ${h.r2024}곳 적중</span></div>
       </div>
-      ${b ? `<p class="m-note"><b>2016이 낮은 이유</b>: 국민의당이 호남을 휩쓴 3당 구도라, '전국 분위기를 모든 지역구에 똑같이 더한다'는 가정이 깨짐 — 호남에서 민주당이 크게 진 만큼 전국 평균이 내려가 수도권·부울경을 실제보다 낮게 봄 · 호남 빼고 보면 ${Math.round(state.bt3.no_honam.pct)}%${state.bt3.honam_free ? `, 호남을 전국 기준 계산에서도 빼면 ${Math.round(state.bt3.honam_free.pct)}%` : ""} · 강한 제3당이 나오는 선거에서는 이 지도가 크게 빗나갈 수 있음</p>` : ""}
+      ${b ? `<p class="m-note"><b>2016이 낮은 이유</b>: 국민의당이 호남을 휩쓴 3당 구도라, '전국 분위기를 모든 지역구에 똑같이 더한다'는 가정이 깨짐. 호남에서 민주당이 크게 진 만큼 전국 평균이 내려가 수도권·부울경을 실제보다 낮게 봄 · 호남 빼고 보면 ${Math.round(state.bt3.no_honam.pct)}%${state.bt3.honam_free ? `, 호남을 전국 기준 계산에서도 빼면 ${Math.round(state.bt3.honam_free.pct)}%` : ""} · 강한 제3당이 나오는 선거에서는 이 지도가 크게 빗나갈 수 있음</p>` : ""}
       <div class="m-tbl"><table>
         <tr><th>등급 <small>(2020·2024 합계)</small></th><th>예상 승리 확률</th><th>실제 민주 승리</th></tr>
         ${GRADES.map(([n], i) => g[n] ? `<tr><td>${n}</td><td>${GRADE_PROB[i]}</td><td>${g[n][0]}곳 중 ${g[n][1]}곳 (${Math.round(g[n][2])}%)</td></tr>` : "").join("")}
@@ -962,7 +1139,7 @@ function accHTML() {
   if (!a) return "";
   const n = (x) => x.toLocaleString("ko-KR"), e = (x) => (100 - x.exact).toFixed(1);
   return `<ul>
-        <li>표 보존: 지역구로 나눠 더한 유효표 합계가 선관위 공식 합계와 같음 — 대선 ${n(a.p21.summed)}표(차이 ${n(a.p21.diff)}) · 지방선거 ${n(a.l9.summed)}표(차이 ${n(a.l9.diff)})</li>
+        <li>표 보존: 지역구로 나눠 더한 유효표 합계가 선관위 공식 합계와 같음: 대선 ${n(a.p21.summed)}표(차이 ${n(a.p21.diff)}) · 지방선거 ${n(a.l9.summed)}표(차이 ${n(a.l9.diff)})</li>
         <li>그대로 배정: 유효표의 ${a.p21.exact}%(대선)·${a.l9.exact}%(지방선거)는 동·투표구 단위로 정확히 한 지역구에 들어감 · 22대 선거구는 동 하나가 둘로 나뉜 곳이 없음</li>
         <li>비율로 나눈 표: 관외사전·거소·재외처럼 구 단위로만 나오는 ${e(a.p21)}%·${e(a.l9)}%는 구 하나가 여러 지역구인 곳에서 동 득표 비율로 나눔 · 이로 인한 지역구 격차 오차는 평균 ${a.p21.town_error.mean_abs}%p, 가장 큰 곳 ${Math.max(a.p21.town_error.max, a.l9.town_error.max)}%p 추정</li>
       </ul>`;
@@ -988,10 +1165,11 @@ function showOutlookOverview() {
       : `<b class="${d[k].exp >= 0 ? "pos" : "neg"}">${pct(d[k].exp)}</b>`;
   const o = state.outlook, def = o.env_default, p = state.poll;
   // 빠른 버튼: 기본값 · 최근 여론조사 · 접전
-  const presets = [["기본", def, "최근 세 선거 평균"], ...(p ? [["여론조사", p.gap, `선관위 등록 전국 조사 ${p.n}건 평균(${p.window[0]}~${p.window[1]}) ${signed(p.avg)}, 과거 선거 보정 ${signed(p.correction)}`]] : []), ["접전", 0, "양당 같음"]];
+  const presets = [["지난 선거", def, "최근 세 선거 평균"], ...(p ? [["요즘 여론", p.gap, `선관위 등록 전국 조사 ${p.n}건 평균(${p.window[0]}~${p.window[1]}) ${signed(p.avg)}, 과거 선거 보정 ${signed(p.correction)}`]] : []), ["양당 같음", 0, "민주 계열과 국민의힘 지지가 같을 때"]];
   const adjusted = Object.values(state.regAdj).some(Boolean);
   $("#panel").innerHTML = `
     <section class="hero" id="seatbox">${seatHTML()}</section>
+    ${o.uni ? `<label class="uni"><input type="checkbox" id="uni" ${state.uni ? "checked" : ""}><span>보수 단일화 가정 <small>이준석(2025 대선) 표의 ${Math.round(o.uni.t * 100)}%가 국민의힘 쪽으로</small></span></label>` : ""}
     <p class="trust">${trustHTML()}</p>
     <div class="envbox">
       <label for="env">전국 분위기 <b id="envv" class="${state.env >= 0 ? "pos" : "neg"}">${envLabel(state.env)}</b></label>
@@ -1000,24 +1178,22 @@ function showOutlookOverview() {
       <div class="envscale"><span>국민의힘 +15</span><span>0</span><span>민주 +15</span></div>
       <details class="more" ${state.regOpen ? "open" : ""}>
         <summary>더 자세히 조정 <small>권역별 · 링크 공유</small>${adjusted ? ` <b class="on">권역 조정 중</b>` : ""}</summary>
-        ${p ? `<p class="pollnote"><b>여론조사 ${signed(p.gap)}</b> = 선관위(중앙선거여론조사심의위원회)에 등록된 전국 정당 지지도 조사 ${p.n}건(${p.orgs}개 기관, ${p.window[0].slice(5).replace("-", ".")}~${p.window[1].slice(5).replace("-", ".")} 조사) 평균 ${signed(p.avg)} ${p.correction < 0 ? "−" : "+"} 과거 보정 ${Math.abs(p.correction).toFixed(1)} · 보정: 지난 세 선거 직전 여론조사가 실제보다 민주 쪽으로 평균 ${Math.abs(p.correction).toFixed(1)}%p ${p.correction < 0 ? "높게" : "낮게"} 나왔음(${p.past.map((x) => `${x.name} ${signed(x.poll)}→실제 ${signed(x.actual)}`).join(", ")})${p.extra ? ` · 주간 자료에 아직 없는 최신 등록 조사 ${p.extra}건은 결과표에서 직접 옮김` : ""} · <a href="${esc(p.url)}" target="_blank" rel="noopener">선관위 주간 자료</a></p>` : ""}
+        ${p ? `<p class="pollnote"><b>요즘 여론 ${signed(p.gap)}</b> = 선관위(중앙선거여론조사심의위원회)에 등록된 전국 정당 지지도 조사 ${p.n}건(${p.orgs}개 기관, ${p.window[0].slice(5).replace("-", ".")}~${p.window[1].slice(5).replace("-", ".")} 조사) 평균 ${signed(p.avg)} ${p.correction < 0 ? "−" : "+"} 과거 보정 ${Math.abs(p.correction).toFixed(1)} · 보정: 지난 세 선거 직전 여론조사가 실제보다 민주 쪽으로 평균 ${Math.abs(p.correction).toFixed(1)}%p ${p.correction < 0 ? "높게" : "낮게"} 나왔음(${p.past.map((x) => `${x.name} ${signed(x.poll)}→실제 ${signed(x.actual)}`).join(", ")})${p.extra ? ` · 주간 자료에 아직 없는 최신 등록 조사 ${p.extra}건은 결과표에서 직접 옮김` : ""} · <a href="${esc(p.url)}" target="_blank" rel="noopener">선관위 주간 자료</a></p>` : ""}
         <p class="more-h">권역별 조정 <small>특정 권역만 분위기가 다를 때 · 기본 0</small></p>
         ${REGIONS.map((g) => `<label class="reg"><span>${g}</span><input type="range" min="-10" max="10" step="0.5" value="${state.regAdj[g] || 0}" data-r="${g}"><b class="${(state.regAdj[g] || 0) >= 0 ? "pos" : "neg"}">${signed(state.regAdj[g] || 0)}</b></label>`).join("")}
         ${adjusted ? `<button class="clear" id="regReset">권역 모두 0으로</button>` : ""}
         <p class="more-h">링크 공유</p>
-        <div class="sharebox"><button class="clear" id="shareLink">🔗 이 설정 그대로 링크 복사</button><span id="shareMsg">${esc(scenarioText())}</span></div>
+        <div class="sharebox"><button class="clear" id="shareLink">이 설정 그대로 링크 복사</button><span id="shareMsg">${esc(scenarioText())}</span></div>
       </details>
     </div>
     <div class="ltabs" role="tablist">${LIST_TABS.map(([t, n]) => `<button data-t="${t}" class="${state.listTab === t && !state.grade ? "on" : ""}">${n}</button>`).join("")}</div>
     <p class="lmeta">${state.grade ? `<b>${state.grade}</b> ${list.length}곳 · 승리 확률 높은 순 <button class="clear" id="clearGrade">등급 해제</button>` : `${list.length}곳 · ${LIST_META[state.listTab]}`}</p>
-    <ul class="klist" id="klist">${list.map((k, i) => `<li data-k="${esc(k)}"><em>${i + 1}</em><i style="background:${GRADE_COLOR[d[k].grade]}"></i><span>${esc(k)}</span><small>${right(k)}</small></li>`).join("") || "<li class='none'>해당 지역구가 없어요</li>"}</ul>
+    ${listHTML(list, (k) => GRADE_COLOR[d[k].grade], right)}
     ${state.chairs ? `<p class="ov-hint">리스크 기사 갱신 ${esc(state.chairs.updated)}</p>` : ""}`;
-  $$("#klist li[data-k]").forEach((li) => li.addEventListener("click", () => {
-    state.listScroll = $("#panel").scrollTop;
-    select(li.dataset.k, true);
-  }));
+  bindList();
   $$(".ltabs button").forEach((b) => b.addEventListener("click", () => { state.listTab = b.dataset.t; state.listScroll = 0; state.grade ? setGrade(null) : showOutlookOverview(); }));
   $("#clearGrade")?.addEventListener("click", () => setGrade(null));
+  $("#uni")?.addEventListener("change", (e) => { state.uni = e.target.checked; setEnv(state.env); });
   $("#openMethod").addEventListener("click", () => openMethod());
   const setEnv = (v) => { applyEnv(Math.max(-15, Math.min(15, v))); saveScenario(); drawGrades(); repaint(); state.listScroll = $("#panel").scrollTop; showOutlookOverview(); };
   $$(".presets button").forEach((b) => b.addEventListener("click", () => setEnv(+b.dataset.v)));
@@ -1045,10 +1221,7 @@ function showOutlookOverview() {
   $("#regReset")?.addEventListener("click", () => { state.regAdj = {}; applyEnv(state.env); saveScenario(); drawGrades(); repaint(); showOutlookOverview(); });
   $("#shareLink").addEventListener("click", async () => {
     saveScenario();
-    const u = new URL(location.href); u.hash = "";
-    let ok = false;
-    try { await navigator.clipboard.writeText(u.href); ok = true; } catch {}
-    $("#shareMsg").textContent = ok ? "링크를 복사했어요 · 받는 사람도 이 설정 그대로 봐요" : u.href;
+    copyLink(location.href, "링크를 복사했어요. 받는 사람도 이 설정 그대로 봐요");
   });
   $("#panel").scrollTop = state.listScroll || 0;
 }
@@ -1057,7 +1230,7 @@ function showOutlookOverview() {
 function methodExtraHTML(o) {
   return `
     <section class="m-plain">
-      <h3>계산 예시 — 서울 종로구</h3>
+      <h3>계산 예시: 서울 종로구</h3>
       <table class="ex">
         <tr><th></th><th>종로구</th><th>전국</th><th>차이</th></tr>
         ${(() => { const z = o.district["서울 종로구"], es = o.elections.filter((e) => z[e.id]?.m !== undefined), df = (e) => Math.round((z[e.id].m - o.national[e.id]) * 10) / 10;
@@ -1080,7 +1253,7 @@ function methodExtraHTML(o) {
         <li>여론조사·후보 인지도는 들어가지 않음</li>
         ${state.cal?.incumbent ? `<li>현역 의원 효과는 검증 후 뺐음: 이전 당선자가 다시 나온 곳은 현역 없는 곳보다 민주 현역 +${state.cal.incumbent["2024"].D}%p(2024)·+${state.cal.incumbent["2020"].D}%p(2020), 국민의힘 현역 ${signed(state.cal.incumbent["2024"].R)}%p·${signed(state.cal.incumbent["2020"].R)}%p로 해마다 들쭉날쭉하고, 넣어도 적중률이 거의 그대로(0~1곳)</li>` : ""}
         ${state.pltest ? (() => { const t = state.pltest; return `<li>총선 비례대표 정당 투표도 검증 후 뺐음: 성향 계산에 더하면 2024 총선 ${t.now2024[0]} → ${t.add2024[0]}곳, 2020 총선 ${t.now2020[0]} → ${t.add2020[0]}곳 적중으로 한 번은 오르고 한 번은 내려감(2016 국민의당 돌풍처럼 비례 표가 크게 흔들린 해가 있음)</li>`; })() : ""}
-        <li>'여론조사' 버튼: 선관위(중앙선거여론조사심의위원회)가 매주 올리는 등록 전국 조사 자료에서 ${state.poll?.since ? `${state.poll.since.slice(5).replace("-", ".")}부터 최신까지` : "최근 2주"} 조사를 기관별로 평균한 뒤 기관 평균들을 다시 평균(한 기관이 여러 번 조사해도 한 표) → 민주 계열(민주당+조국혁신당+진보당 등) − 국민의힘 · 여기에 지난 세 선거 직전 여론조사와 실제 결과의 차이 평균을 보정값으로 더함 ${state.poll ? `(지금: ${state.poll.n}건 평균 ${signed(state.poll.avg)} ${signed(state.poll.correction)} = ${signed(state.poll.gap)})` : ""}</li>
+        <li>'요즘 여론' 버튼: 선관위(중앙선거여론조사심의위원회)가 매주 올리는 등록 전국 조사 자료에서 ${state.poll?.since ? `${state.poll.since.slice(5).replace("-", ".")}부터 최신까지` : "최근 2주"} 조사를 기관별로 평균한 뒤 기관 평균들을 다시 평균(한 기관이 여러 번 조사해도 한 표) → 민주 계열(민주당+조국혁신당+진보당 등) − 국민의힘 · 여기에 지난 세 선거 직전 여론조사와 실제 결과의 차이 평균을 보정값으로 더함 ${state.poll ? `(지금: ${state.poll.n}건 평균 ${signed(state.poll.avg)} ${signed(state.poll.correction)} = ${signed(state.poll.gap)})` : ""}</li>
         ${state.poll ? `<li>여론조사 보정 근거: ${state.poll.past.map((x) => `${x.name} 직전 20일 ${x.n}건 평균 ${signed(x.poll)} → 실제 전국 평균 격차 ${signed(x.actual)} (${signed(x.diff)})`).join(" · ")} · 지방선거는 실제값이 더불어민주당 표만이라 여론조사도 더불어민주당만으로 비교</li>` : ""}
         <li>권역: 수도권(서울·인천·경기) · 충청(대전·세종·충북·충남) · 호남(광주·전북·전남) · 부울경(부산·울산·경남) · 대구·경북 · 강원·제주</li>
       </ul>
@@ -1088,10 +1261,11 @@ function methodExtraHTML(o) {
 }
 // 지역구 화면 위에 붙는 띠: 목록으로 / 이전 · 다음
 function navBar(key) {
-  const list = state.list || [];
-  const i = list.indexOf(key);
+  const list = state.list || [], i = list.indexOf(key);
+  const name = state.mode === "trend" ? TREND_TABS.find(([t]) => t === state.trendTab)?.[1] || "흐름"
+    : state.mode === "redist" ? "선거구" : (LIST_TABS.find(([t]) => t === state.listTab)?.[1] || "지역구") + " 목록";
   return `<div class="pnav">
-    <button class="pback" id="back">← ${state.mode === "trend" ? (TREND_TABS.find(([t]) => t === state.trendTab)?.[1] || "흐름") : LIST_TABS.find(([t]) => t === state.listTab)?.[1] || "지역구"} 목록</button>
+    <button class="pback" id="back">← ${name}</button>
     ${i >= 0 ? `<span class="pstep"><button id="prevK" ${i === 0 ? "disabled" : ""} aria-label="이전 지역구">‹</button><b>${i + 1}</b>/${list.length}<button id="nextK" ${i === list.length - 1 ? "disabled" : ""} aria-label="다음 지역구">›</button></span>` : ""}
   </div>`;
 }
@@ -1101,21 +1275,15 @@ function showOutlook(key, m) {
     ${navBar(key)}
     <p class="where big"><span>지역구</span><b>${esc(key)}</b></p>
     ${outlookHTML(key)}
+    ${toolsHTML(key)}
+    ${candHTML(key)}
     ${chairHTML(key, m)}
     ${primaryHTML(key)}
     ${localHTML(key)}
     <details class="prev"><summary>현재 국회의원 · 2024 총선 결과 <small>${m ? `${esc(m.name)} (${esc(m.party)})` : "공석"}</small></summary>
       ${electionHTML(key, m?.name) || ""}
     </details>`;
-  bindBack();
-  $("#panel").scrollTop = 0;
-  const list = state.list || [], i = list.indexOf(key);
-  $("#prevK")?.addEventListener("click", () => select(list[i - 1], true));
-  $("#nextK")?.addEventListener("click", () => select(list[i + 1], true));
-  if (window.matchMedia("(max-width: 1080px)").matches) {
-    const y = $("#panel").getBoundingClientRect().top + scrollY - $("#bar").offsetHeight - 12;
-    window.scrollTo({ top: y, behavior: "smooth" });
-  }
+  bindStep(key);
 }
 
 // 성향 계산 표: 선거마다 (이 지역구 격차 − 전국 평균 격차) → 평균 → + 전국 분위기
@@ -1132,7 +1300,7 @@ function leanHTML(o) {
       <tr><th></th><th>이 지역구</th><th>전국 평균</th><th>차이</th></tr>
       ${rows}
       <tr class="sum"><td colspan="3">성향 = (${sum}) ÷ ${used.length}</td><td>${signed(o.lean)}</td></tr>
-      <tr class="sum"><td colspan="3">예상 격차 = 성향 ${signed(o.lean)} + 전국 분위기 ${signed(state.env)}${o.adj ? ` + 권역 조정 ${signed(o.adj)}` : ""}</td><td>${signed(o.exp)}</td></tr>
+      <tr class="sum"><td colspan="3">예상 격차 = 성향 ${signed(o.lean)} + 전국 분위기 ${signed(state.env)}${o.adj ? ` + 권역 조정 ${signed(o.adj)}` : ""}${o.cut ? ` − 보수 단일화 ${o.cut.toFixed(1)}` : ""}</td><td>${signed(o.exp)}</td></tr>
       <tr class="sum"><td colspan="3">민주 계열 승리 확률 → ${o.grade}</td><td>${pct(o.exp)}</td></tr>
     </table>
   </div>`;
@@ -1152,7 +1320,7 @@ function outlookHTML(key) {
       ${r.note ? `<small class="note">${esc(r.note)}</small>` : ""}</li>`;
   };
   return `<section class="outlook">
-    <div class="grade-badge" style="--c:${GRADE_COLOR[o.grade]}"><b>${o.grade}</b><span>민주 계열 승리 확률 <b class="big">${pct(o.exp)}</b> <small>예상 격차 ${signed(o.exp)}%p · 전국 분위기 ${envLabel(state.env)}${o.adj ? ` · 권역 조정 ${signed(o.adj)}` : ""}</small></span></div>
+    <div class="grade-badge" style="--c:${GRADE_COLOR[o.grade]}"><b>${o.grade}</b><span>민주 계열 승리 확률 <b class="big">${pct(o.exp)}</b> <small>예상 격차 ${signed(o.exp)}%p · 전국 분위기 ${envLabel(state.env)}${o.adj ? ` · 권역 조정 ${signed(o.adj)}` : ""}${o.cut ? ` · 보수 단일화 −${o.cut.toFixed(1)}` : ""}</small></span></div>
     <details class="calc"><summary>계산 자세히 보기 <small>선거별 결과 · 성향 계산</small></summary>
     <ul class="mrows">${state.outlook.elections.map(row).join("")}</ul>
     ${leanHTML(o)}
@@ -1177,8 +1345,8 @@ function trendMethodHTML() {
   return `<details class="calc"><summary>어떻게 계산했나요? <small>방법 · 주의할 점</small></summary>
     <ul class="tmethod">
       <li>선관위 개표 결과(투표구·읍면동별)를 지금 지역구 254곳 경계로 다시 더함</li>
-      <li>쓴 선거 6번: 2020·2024 총선 비례, 2022·2025 대선, 2022·2026 지방선거 광역의원 비례 — 후보 개인 인기가 덜 섞이게 정당 투표 위주</li>
-      <li>격차 = 민주 계열 − 보수 1당 득표율 (총선 비례는 2020 더불어시민당+열린민주당, 2024 더불어민주연합+조국혁신당, 지방선거 비례는 민주당+조국혁신당+진보당 등 — 2026 조국혁신당이 부산·대구·경북엔 후보를 안 내 민주당만 세면 비뚤어짐)</li>
+      <li>쓴 선거 6번: 2020·2024 총선 비례, 2022·2025 대선, 2022·2026 지방선거 광역의원 비례. 후보 개인 인기가 덜 섞이게 정당 투표 위주로 고름</li>
+      <li>격차 = 민주 계열 − 보수 1당 득표율 (총선 비례는 2020 더불어시민당+열린민주당, 2024 더불어민주연합+조국혁신당, 지방선거 비례는 민주당+조국혁신당+진보당 등. 2026 조국혁신당이 부산·대구·경북엔 후보를 안 내 민주당만 세면 비뚤어짐)</li>
       <li>격차는 두 방식으로 계산(전체 표 대비 / 두 쪽 표만). 호남처럼 국민의힘 표가 아주 적은 곳은 작은 정당 표에 따라 두 방식이 반대로 나오기도 해서, <b>두 방식이 같은 방향일 때만</b> 좋아짐·나빠짐으로 표시하고 숫자는 두 값의 평균</li>
       <li>지역구마다 '격차 = 기본 성향 + 전국 분위기에 따라 움직이는 몫 + 해마다 바뀌는 몫'으로 맞춘 뒤, 해마다 바뀌는 몫 × 6년을 흐름으로 표시</li>
       <li>전국 분위기 몫을 따로 빼는 이유: 호남처럼 이미 80~90%를 받는 곳은 분위기가 좋아져도 더 오를 자리가 없어, 그냥 비교하면 떨어지는 것처럼 보임</li>
@@ -1210,9 +1378,9 @@ function showTrendOverview() {
     <ul class="tbars">${sido.map(([s, x, c]) => `<li><span>${esc(s)} <small>${c}곳</small></span><span class="tb"><span class="${x >= 0 ? "pos" : "neg"}" style="width:${Math.abs(x) / max * 50}%"></span></span><b class="${x >= 0 ? "pos" : "neg"}">${signed(Math.round(x * 10) / 10)}</b></li>`).join("")}</ul>
     <div class="ltabs" role="tablist">${TREND_TABS.map(([x, nm]) => `<button data-t="${x}" class="${state.trendTab === x && !state.grade ? "on" : ""}">${nm}</button>`).join("")}</div>
     <p class="lmeta">${state.grade ? `<b>${state.grade}</b> ${list.length}곳 <button class="clear" id="clearGrade">해제</button>` : `${list.length}곳 · 변화 큰 순(숫자 = 6년간 %p) · <em class="tsig">확실</em> = 우연으로 보기 어려운 곳`}</p>
-    <ul class="klist" id="klist">${list.map((k, i) => `<li data-k="${esc(k)}"><em>${i + 1}</em><i style="background:${TCLS_COLOR[d[k].cls]}"></i><span>${esc(k)}</span><small>${sigTag(d[k])} <b class="${d[k].chg >= 0 ? "pos" : "neg"}">${signed(d[k].chg)}</b></small></li>`).join("") || "<li class='none'>해당 지역구가 없어요</li>"}</ul>
+    ${listHTML(list, (k) => TCLS_COLOR[d[k].cls], (k) => `${sigTag(d[k])} <b class="${d[k].chg >= 0 ? "pos" : "neg"}">${signed(d[k].chg)}</b>`)}
     ${trendMethodHTML()}`;
-  $$("#klist li[data-k]").forEach((li) => li.addEventListener("click", () => { state.listScroll = $("#panel").scrollTop; select(li.dataset.k, true); }));
+  bindList();
   $$(".ltabs button").forEach((b) => b.addEventListener("click", () => { state.trendTab = b.dataset.t; state.listScroll = 0; state.grade ? setGrade(null) : showTrendOverview(); }));
   $("#clearGrade")?.addEventListener("click", () => setGrade(null));
   $("#panel").scrollTop = state.listScroll || 0;
@@ -1227,7 +1395,7 @@ function showTrend(key, m) {
     <p class="where big"><span>지역구</span><b>${esc(key)}</b></p>
     <section class="outlook">
       ${t.a !== undefined && (t.a > 0) !== (t.b > 0)
-        ? `<div class="grade-badge tbadge" style="--c:${TCLS_COLOR[t.cls]}"><b>판단 보류</b><span>계산 방식에 따라 좋아짐·나빠짐이 엇갈림<small>전체 표 대비 ${signed(t.a)}%p · 두 당 표만 ${signed(t.b)}%p — 국민의힘 표가 아주 적거나 작은 정당 표가 많은 곳에서 생김</small></span></div>`
+        ? `<div class="grade-badge tbadge" style="--c:${TCLS_COLOR[t.cls]}"><b>판단 보류</b><span>계산 방식에 따라 좋아짐·나빠짐이 엇갈림<small>전체 표 대비 ${signed(t.a)}%p · 두 당 표만 ${signed(t.b)}%p. 국민의힘 표가 아주 적거나 작은 정당 표가 많은 곳에서 생김</small></span></div>`
         : `<div class="grade-badge tbadge" style="--c:${TCLS_COLOR[t.cls]}"><b>${t.cls === "그대로" ? "큰 변화 없음" : "민주당에 " + t.cls}</b><span>최근 6년간 <b class="${t.chg >= 0 ? "pos" : "neg"}">${chgSay(t.chg)}</b><small>${t.sig ? "선거 6번 모두 같은 방향이라 확실한 흐름" : t.cls === "그대로" ? "변화가 작음" : "선거마다 들쭉날쭉해 아직 확실하지 않음"} · 전국 분위기 영향은 뺀 값</small></span></div>`}
       <div class="leancalc">
         <p class="lc-h">이 지역이 전국 평균보다 민주당을 얼마나 더 찍었나</p>
@@ -1236,24 +1404,84 @@ function showTrend(key, m) {
           <tr><th></th><th>2016~18</th><th>2020~22</th><th>2024~26</th></tr>
           ${TREND_KINDS.map(([nm, ids]) => `<tr><td>${nm}</td>${ids.map(cell).join("")}</tr>`).join("")}
         </table>
-        <p class="lc-say">${t.el >= 1.2 ? "전국 분위기(바람)를 크게 타는 곳" : t.el <= 0.8 ? "전국 분위기(바람)를 덜 타는 곳" : "전국 분위기(바람)를 보통으로 타는 곳"} — 전국이 1%p 움직이면 이 지역은 약 ${t.el.toFixed(1)}%p 움직임</p>
+        <p class="lc-say">${t.el >= 1.2 ? "전국 분위기(바람)를 크게 타는 곳" : t.el <= 0.8 ? "전국 분위기(바람)를 덜 타는 곳" : "전국 분위기(바람)를 보통으로 타는 곳"}. 전국이 1%p 움직이면 이 지역은 약 ${t.el.toFixed(1)}%p 움직임</p>
         <p class="src">흐름은 2020~2026 선거 6번으로 계산 · 2016~18(흐린 글씨)은 국민의당 3당 구도라 참고만</p>
       </div>
     </section>
-    ${state.outlook ? `<button class="to-outlook" id="toOutlook">이 지역구 판세(승리 확률) 보기 →</button>` : ""}
+    ${toolsHTML(key)}
+    <a class="linkrow" href="?mode=outlook" data-go="outlook" data-k="${esc(key)}">이 지역구 판세(승리 확률) 보기</a>
     <details class="prev"><summary>현재 국회의원 · 2024 총선 결과 <small>${m ? `${esc(m.name)} (${esc(m.party)})` : "공석"}</small></summary>
       ${electionHTML(key, m?.name) || ""}
     </details>`;
-  bindBack();
-  $("#toOutlook")?.addEventListener("click", () => setMode("outlook"));
-  $("#panel").scrollTop = 0;
-  const list = state.list || [], i = list.indexOf(key);
-  $("#prevK")?.addEventListener("click", () => select(list[i - 1], true));
-  $("#nextK")?.addEventListener("click", () => select(list[i + 1], true));
-  if (window.matchMedia("(max-width: 1080px)").matches) {
-    const y = $("#panel").getBoundingClientRect().top + scrollY - $("#bar").offsetHeight - 12;
-    window.scrollTo({ top: y, behavior: "smooth" });
-  }
+  bindStep(key);
+}
+
+// ── 선거구 개편 (redistrict.json, scripts/build_board.py) ─────────
+const n1 = (x) => Math.round(x).toLocaleString("ko-KR");
+const man = (x) => (x / 10000).toFixed(1) + "만";
+const REDIST_TABS = [["넘침", "넘치는 곳"], ["모자람", "모자란 곳"], ["near", "아슬아슬"]];
+const rgap = (x, r) => x.st.endsWith("넘침") ? x.pop - r.hi : x.st.endsWith("모자람") ? x.pop - r.lo : 0;   // 기준선까지의 차이
+function redistSay(x, r) {
+  const g = Math.abs(rgap(x, r));
+  return x.st === "넘침" ? `기준보다 ${n1(g)}명 많음` : x.st === "모자람" ? `기준보다 ${n1(g)}명 적음`
+    : x.st === "아슬아슬 넘침" ? `${n1(g)}명 더 늘면 기준 밖` : x.st === "아슬아슬 모자람" ? `${n1(g)}명 더 줄면 기준 밖` : "기준 안";
+}
+function showRedistOverview() {
+  const r = state.redist;
+  if (!r) { $("#panel").innerHTML = `<h2 class="ov-title">선거구 개편</h2><p class="ov-sub">자료를 불러오는 중이에요</p>`; return; }
+  const d = r.district;
+  if (!REDIST_TABS.some(([t]) => t === state.redistTab)) state.redistTab = "넘침";
+  const inTab = (x) => state.grade ? x.st === state.grade : state.redistTab === "near" ? x.st.startsWith("아슬") : x.st === state.redistTab;
+  const list = state.keys.filter((k) => inTab(d[k])).sort((a, b) => ["모자람", "아슬아슬 모자람"].includes(d[a].st) ? d[a].pop - d[b].pop : d[b].pop - d[a].pop);
+  state.list = list;
+  $("#panel").innerHTML = `
+    <h2 class="ov-title">선거구가 바뀔 수 있는 곳</h2>
+    <p class="ov-sub">지역구끼리 인구가 2배 넘게 차이 나면 안 돼요. 지금 인구로 보면 <b>${n1(r.lo)}명보다 적거나 ${n1(r.hi)}명보다 많은 곳</b>이 기준 밖이에요.</p>
+    <ol class="steps">
+      <li><b>2027.1.31</b> 이날 인구로 기준을 정함</li>
+      <li><b>2027.3.12</b> 선거구획정위원회가 국회에 획정안 제출</li>
+      <li><b>2027.4.12</b> 국회 확정(총선 1년 전, 법정 시한)</li>
+    </ol>
+    <div class="ltabs" role="tablist">${REDIST_TABS.map(([t, n]) => `<button role="tab" data-t="${t}" class="${state.redistTab === t && !state.grade ? "on" : ""}" aria-selected="${state.redistTab === t && !state.grade}">${n}</button>`).join("")}</div>
+    <p class="lmeta">${state.grade ? `<b>${state.grade}</b> ${list.length}곳 <button class="clear" id="clearGrade">해제</button>` : `${list.length}곳 · ${{ 넘침: "인구 많은 순", 모자람: "인구 적은 순", near: "기준선에서 3% 안쪽" }[state.redistTab]}`}</p>
+    ${listHTML(list, (k) => RCLS_COLOR[d[k].st], (k) => `${man(d[k].pop)}명`)}
+    <p class="src">행정안전부 주민등록 인구 ${esc(r.asof.replace("-", "."))}월을 지금 지역구 경계로 더한 어림 계산이에요. 전국 ${n1(r.nation)}명 ÷ 254곳 = 평균 ${n1(r.avg)}명, 기준은 평균에서 위아래 3분의 1. 실제 조정은 행정구역·생활권까지 따져 선거구획정위원회가 정해요.</p>`;
+  bindList();
+  $$(".ltabs button").forEach((b) => b.addEventListener("click", () => { state.redistTab = b.dataset.t; state.listScroll = 0; state.grade ? setGrade(null) : showRedistOverview(); }));
+  $("#clearGrade")?.addEventListener("click", () => setGrade(null));
+  $("#panel").scrollTop = state.listScroll || 0;
+}
+function showRedist(key, m) {
+  const r = state.redist, x = r?.district[key];
+  if (!x) { $("#panel").innerHTML = `${navBar(key)}<p class="ov-sub">자료를 불러오는 중이에요</p>`; bindBack(); return; }
+  const lo = r.lo * 0.75, hi = r.hi * 1.25, pos = (v) => Math.max(1, Math.min(99, (v - lo) / (hi - lo) * 100)).toFixed(1) + "%";
+  const say = { 넘침: "둘로 나뉘거나, 일부 동이 옆 지역구로 옮겨질 수 있어요.", 모자람: "옆 지역구와 합쳐지거나, 옆 지역구 일부가 넘어올 수 있어요." }[x.st]
+    || (x.st === "적정" ? "인구만 보면 그대로 둘 수 있어요. 다만 옆 지역구가 바뀌면 함께 조정되기도 해요." : "2027년 1월 말 인구에 따라 기준을 벗어날 수 있어요.");
+  $("#panel").innerHTML = `
+    ${navBar(key)}
+    <p class="where big"><span>지역구</span><b>${esc(key)}</b></p>
+    <div class="grade-badge" style="--c:${RCLS_COLOR[x.st]}"><b>${x.st === "적정" ? "기준 안" : x.st}</b><span>인구 <b class="big">${n1(x.pop)}명</b><small>${redistSay(x, r)}</small></span></div>
+    <div class="popscale" role="img" aria-label="기준 ${n1(r.lo)}명에서 ${n1(r.hi)}명 사이, 이 지역구 ${n1(x.pop)}명">
+      <span class="ok" style="left:${pos(r.lo)};right:calc(100% - ${pos(r.hi)})"></span><i style="left:${pos(x.pop)};background:${RCLS_COLOR[x.st] === "#D5D8DD" ? "#111318" : RCLS_COLOR[x.st]}"></i>
+      <em style="left:${pos(r.lo)}">${man(r.lo)}</em><em style="left:${pos(r.hi)}">${man(r.hi)}</em>
+    </div>
+    <p class="ov-sub">${say}</p>
+    ${toolsHTML(key)}
+    <dl class="kv"><div><dt>지금 의원</dt><dd>${m ? `${esc(m.name)} <small>${esc(m.party)}</small>` : "공석"}</dd></div><div><dt>평균 인구</dt><dd>${n1(r.avg)}명</dd></div></dl>
+    <a class="linkrow" href="?mode=outlook" data-go="outlook" data-k="${esc(key)}">이 지역구 판세 보기</a>
+    <p class="src">행정안전부 주민등록 인구 ${esc(r.asof.replace("-", "."))}월 · 어림 계산</p>`;
+  bindStep(key);
+}
+// 지역구 목록(누르거나 자판으로 고름)
+const listHTML = (list, color, right) => `<ul class="klist" id="klist">${list.map((k, i) => `<li><button data-k="${esc(k)}"><em>${i + 1}</em><i style="background:${color(k)}"></i><span>${esc(k)}</span><small>${right(k)}</small></button></li>`).join("") || "<li class='none'>해당 지역구가 없어요</li>"}</ul>`;
+const bindList = () => $("#klist").addEventListener("click", (e) => { const b = e.target.closest("button[data-k]"); if (b) select(b.dataset.k, true); });
+
+// ── 예비후보·후보 (candidates.json, scripts/fetch_candidates.py) ─────
+const candList = (list) => `<ul class="candlist">${list.map((c) => `<li><i style="background:${colorOf(c.party)}"></i><div><b>${esc(c.name)}</b> <small>${esc(c.party)} · ${c.age}세 · ${esc(c.job)}</small><p>${c.career.map(esc).join("<br>")}</p></div></li>`).join("")}</ul>`;
+function candHTML(key) {
+  const e = state.cand?.elections.find((x) => x.district[key]?.length);
+  if (!e) return "";
+  return `<section class="cand"><h3 class="sec-h">예비후보 <small>${esc(e.name)} · ${e.district[key].length}명</small></h3>${candList(e.district[key])}<p class="src">중앙선거관리위원회 예비후보자 명부 ${esc(state.cand.updated.replace(/-/g, "."))} 기준</p></section>`;
 }
 
 const STATUS_CLASS = { "현역 의원": "s-mp", "위원장": "s-chair", "직무대행": "s-acting", "확인필요": "s-unknown" };
@@ -1344,7 +1572,9 @@ function showTip(key, ev) {
   const tip = $("#tip");
   const o = state.outlook?.district[key];
   const t = state.trend?.district[key];
-  if (state.mode === "trend" && t) tip.innerHTML = `<div class="k">${esc(key)}</div><i style="background:${TCLS_COLOR[t.cls]}"></i><b>${t.cls === "그대로" ? "큰 변화 없음" : t.cls}</b> · 6년간 ${chgSay(t.chg)}`;
+  const r = state.redist?.district[key];
+  if (state.mode === "redist" && r) tip.innerHTML = `<div class="k">${esc(key)}</div><i style="background:${RCLS_COLOR[r.st]}"></i><b>${n1(r.pop)}명</b> · ${redistSay(r, state.redist)}`;
+  else if (state.mode === "trend" && t) tip.innerHTML = `<div class="k">${esc(key)}</div><i style="background:${TCLS_COLOR[t.cls]}"></i><b>${t.cls === "그대로" ? "큰 변화 없음" : t.cls}</b> · 6년간 ${chgSay(t.chg)}`;
   else tip.innerHTML = `<div class="k">${esc(key)}</div>` + (state.mode === "outlook" && o
     ? `<i style="background:${GRADE_COLOR[o.grade]}"></i><b>${o.grade}</b> · 승리 확률 ${pct(o.exp)} · 예상 ${signed(o.exp)}%p${chairName(key) ? `<div class="k2">민주당 ${esc(chairName(key))}</div>` : ""}`
     : (m ? `<i style="background:${colorOf(m.party)}"></i><b>${esc(m.name)}</b> · ${esc(m.party)}` : "공석"));
@@ -1357,46 +1587,64 @@ function hideTip() { $("#tip").hidden = true; }
 // ── 검색: 직접 만든 결과 목록 ───────────────────────────
 // (예전 datalist 는 검색창에서 포커스가 빠질 때 'change' 가 다시 일어나
 //  지도에서 고른 지역구를 검색 결과로 덮어썼다 → 고른 순간에만 이동하도록 변경)
+// 동네 이름: '숭인제1동'='숭인1동'='숭인동' 이 모두 같은 곳을 찾게
+const plain = (x) => x.replace(/[\s·.,]/g, "").replace(/제(?=\d)/g, "").toLowerCase();
 function setupSearch() {
   const items = [];
-  for (const h of state.hexes) {
-    const m = state.members.district[h.key];
-    items.push({ key: h.key, title: h.key, sub: m ? m.name : "공석", party: m ? m.party : "공석", text: h.key.replace(/\s/g, "") });
+  for (const k of state.keys) {
+    const m = state.members.district[k];
+    items.push({ key: k, title: k, sub: m ? m.name : "공석", party: m ? m.party : "공석", text: [plain(k), plain(k.split(" ").slice(1).join(""))] });
+    if (m) items.push({ key: k, title: m.name, sub: k, party: m.party, text: [m.name], mode: "seat" });
   }
-  for (const [k, m] of Object.entries(state.members.district)) items.push({ key: k, title: m.name, sub: k, party: m.party, text: m.name });
-  state.members.pr.forEach((m, i) => items.push({ pr: i, title: m.name, sub: "비례대표", party: m.party, text: m.name }));
-
+  state.members.pr.forEach((m, i) => items.push({ pr: i, title: m.name, sub: "비례대표", party: m.party, text: [m.name] }));
+  // 동 이름·지역위원장 이름은 검색 칸을 처음 누를 때 받음
+  let more = null;
+  const loadMore = () => more ??= Promise.all([soft("dongs.json"), soft("chairs.json")]).then(([dongs, chairs]) => {
+    for (const [k, c] of Object.entries(chairs?.district || {})) {
+      const n = c.chair?.name;
+      if (n && n !== state.members.district[k]?.name) items.push({ key: k, title: n, sub: k + " 지역위원장", party: "더불어민주당", text: [n], mode: "outlook" });
+    }
+    for (const [k, v] of Object.entries(dongs || {})) for (const part of v.split("|")) {
+      const [town, list] = part.split(":");
+      for (const d of list.split(" ")) {
+        const t = plain(d), base = t.replace(/\d+(?=[동가]$)/, "");
+        items.push({ key: k, title: d.replace(/제(?=\d)/, ""), sub: k, party: state.members.district[k]?.party || "공석", text: [t, base, plain(town) + t, plain(town) + base], dong: true });
+      }
+    }
+    if ($("#q").value) update();
+  });
   const input = $("#q"), list = $("#results");
   let hits = [], cur = -1, pendingEnter = false;
 
   const close = () => { list.hidden = true; input.setAttribute("aria-expanded", "false"); cur = -1; };
   const render = () => {
     list.innerHTML = hits.length
-      ? hits.map((it, i) => `<li role="option" data-i="${i}" aria-selected="${i === cur}"><i style="background:${colorOf(it.party)};${it.party === "공석" ? "box-shadow:inset 0 0 0 1px #888" : ""}"></i><span>${esc(it.title)}</span><small>${esc(it.sub)}</small></li>`).join("")
+      ? hits.map((it, i) => `<li role="option" id="opt${i}" data-i="${i}" aria-selected="${i === cur}"><i style="background:${colorOf(it.party)};${it.party === "공석" ? "box-shadow:inset 0 0 0 1px #888" : ""}"></i><span>${esc(it.title)}</span><small>${esc(it.sub)}</small></li>`).join("")
       : `<li class="none">결과가 없어요</li>`;
     list.hidden = false; input.setAttribute("aria-expanded", "true");
+    cur >= 0 ? input.setAttribute("aria-activedescendant", "opt" + cur) : input.removeAttribute("aria-activedescendant");
   };
   const choose = (it) => {
     if (!it) return;
     close(); input.blur();
     // 한글 입력기가 조합 중이던 글자를 다시 넣지 않도록 포커스를 뺀 뒤 비움
     setTimeout(() => (input.value = ""), 0);
-    if (it.pr !== undefined) { switchView("pr"); showMember(state.members.pr[it.pr], null); }
-    else { if (state.view === "pr") switchView("geo"); select(it.key, true); }
+    if (it.pr !== undefined) { go("seat"); switchView("pr"); showMember(state.members.pr[it.pr], null); }
+    else go(isMap(state.mode) ? (state.mode === "seat" && it.mode ? it.mode : state.mode) : it.mode || "outlook", it.key);
   };
 
   const update = () => {
-    const v = input.value.replace(/\s/g, "");
+    const v = plain(input.value);
     if (!v) { hits = []; return close(); }
     // 이름·지역구가 정확히 같은 것 → 앞부분이 같은 것 → 짧은 것 순
-    hits = items.filter((it) => it.text.includes(v))
-      .sort((a, b) => (b.text === v) - (a.text === v) || a.text.indexOf(v) - b.text.indexOf(v) || a.text.length - b.text.length)
-      .slice(0, 8);
+    const score = (it) => Math.min(...it.text.map((t) => t === v ? 0 : t.startsWith(v) ? 1 : t.includes(v) ? 2 : 9)) + (it.dong ? 0.5 : 0);
+    hits = items.map((it) => [score(it), it]).filter(([n]) => n < 9).sort((a, b) => a[0] - b[0] || a[1].title.length - b[1].title.length).slice(0, 9).map(([, it]) => it);
     cur = hits.length ? 0 : -1;
     render();
   };
 
-  input.addEventListener("input", update);
+  input.addEventListener("focus", loadMore);
+  input.addEventListener("input", () => { loadMore(); update(); });
   // 한글은 조합이 끝난 뒤에 검색어가 확정됨. 조합 중 Enter 는 확정 후 처리
   input.addEventListener("compositionend", () => setTimeout(() => {
     update();
@@ -1429,5 +1677,6 @@ function switchView(v) {
   $$(".seg:not(.mode) button").forEach((b) => { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-selected", b.dataset.view === v); });
   for (const id of ["geo", "hex", "pr"]) $("#view-" + id).hidden = id !== v;
   hideTip();
+  if (v === "pr" && matchMedia(NARROW).matches) sheetTo("peek");
   if (v === "geo" && state.map) { state.map.resize(); if (state.sel) highlightGeo(state.sel, true); }
 }

@@ -11,81 +11,96 @@
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
 <meta name="googlebot" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
 <meta name="Yeti" content="noindex, nofollow, noarchive, nosnippet">
-<title>어셈블리나우 · 22대 국회 지역구 지도</title>
-<meta name="description" content="지금 우리 지역구 국회의원은 누구? 254개 지역구와 비례대표 46명을 정당 색으로 한눈에.">
+<meta name="theme-color" content="#fbfaf7">
+<title>어셈블리나우 · 2028 총선 상황판</title>
+<meta name="description" content="2028년 4월 12일 총선까지 남은 날, 예상 의석, 승부처, 일정. 지역구 254곳의 판세와 의원을 한곳에서 봅니다.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="어셈블리나우 · 22대 국회 지역구 지도">
-<meta property="og:description" content="지금 우리 지역구 국회의원은 누구? 254개 지역구와 비례대표 46명을 정당 색으로 한눈에.">
+<meta property="og:site_name" content="어셈블리나우">
+<meta property="og:title" content="2028 총선 상황판 · 어셈블리나우">
+<meta property="og:description" content="예상 의석, 승부처, 일정. 지역구 254곳의 판세와 의원을 한곳에서 봅니다.">
 <meta property="og:url" content="https://bvnm9979-creator.github.io/assembly-now/">
+<meta property="og:image" content="https://bvnm9979-creator.github.io/assembly-now/img/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 26a14 14 0 0 1 28 0h-7a7 7 0 0 0-14 0z' fill='%231F5BC4'/%3E%3Cpath d='M16 12a14 14 0 0 1 14 14h-7a7 7 0 0 0-7-7z' fill='%23E2333C'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://hangeul.pstatic.net" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-<link rel="stylesheet" href="style.css?v=202610122238">
+<link rel="stylesheet" href="style.css?v=202612232000">
+<link rel="stylesheet" href="board.css?v=202612232000">
 </head>
-<body>
+<body data-page="board">
+<a class="skip" href="#content">본문으로 바로 가기</a>
 
 <header class="bar" id="bar">
   <div class="bar-in">
-    <div class="brand">
-      <span class="eyebrow">제22대 국회 · <span id="asof"></span></span>
-      <h1>지역구 지도</h1>
-    </div>
-
-    <div class="score">
-      <div class="score-top">
-        <span class="lead" id="leadL"></span>
-        <span class="majority">과반 150</span>
-        <span class="lead r" id="leadR"></span>
-      </div>
-      <div class="seatbar" id="seatbar" aria-label="정당별 의석"></div>
-    </div>
-
+    <a class="logo" href="./" data-go="board">어셈블리나우</a>
+    <nav class="menu" id="menu" aria-label="주 메뉴">
+      <a href="./" data-go="board">상황판</a>
+      <a href="?mode=outlook" data-go="outlook">판세</a>
+      <a href="?mode=trend" data-go="trend">흐름</a>
+      <a href="?mode=seat" data-go="seat">의원</a>
+      <a href="?mode=redist" data-go="redist">선거구</a>
+    </nav>
     <div class="search" id="search">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-      <input id="q" type="search" placeholder="지역구 · 의원 이름" autocomplete="off" spellcheck="false" aria-label="지역구나 의원 이름 검색" aria-controls="results" aria-expanded="false">
-      <ul class="results" id="results" role="listbox" hidden></ul>
+      <input id="q" type="search" placeholder="동네 · 지역구 · 이름" autocomplete="off" spellcheck="false" role="combobox" aria-label="동네, 지역구, 의원이나 지역위원장 이름 검색" aria-controls="results" aria-expanded="false" aria-autocomplete="list">
+      <ul class="results" id="results" role="listbox" aria-label="검색 결과" hidden></ul>
     </div>
   </div>
-  <nav class="parties" id="parties" aria-label="정당 선택"></nav>
+  <div class="strip" id="strip">
+    <div class="score">
+      <span class="lead" id="leadL"></span>
+      <div class="seatbar-w"><div class="seatbar" id="seatbar" aria-hidden="true"></div><span class="majority">과반 150</span></div>
+      <span class="lead r" id="leadR"></span>
+    </div>
+    <div class="parties" id="parties" role="group" aria-label="골라 보기"></div>
+  </div>
 </header>
 
-<main class="stage">
-  <section class="canvas">
-    <div class="seg" role="tablist" aria-label="보기 방식">
-      <button role="tab" data-view="geo" class="on">실제 지도</button>
-      <button role="tab" data-view="hex">육각형</button>
-      <button role="tab" data-view="pr">비례대표 <span id="prcount"></span></button>
+<main id="content" tabindex="-1">
+  <h1 class="vh" id="pageTitle">2028 총선 상황판</h1>
+  <div class="board" id="board"><p class="loading">상황판을 불러오는 중이에요</p></div>
+  <div class="board" id="by" hidden></div>
+  <div class="stage" id="stage" hidden>
+    <section class="canvas" aria-label="지도">
+      <div class="seg" role="tablist" aria-label="보기 방식">
+        <button role="tab" data-view="geo" class="on" aria-selected="true"><span class="wide">실제 </span>지도</button>
+        <button role="tab" data-view="hex" aria-selected="false">육각형</button>
+        <button role="tab" data-view="pr" aria-selected="false">비례<span class="wide">대표</span> <small id="prcount"></small></button>
+      </div>
+      <div class="view" id="view-geo"><div id="map"></div></div>
+      <div class="view" id="view-hex" hidden><svg id="hex" role="img" aria-label="육각형 지역구 지도"></svg></div>
+      <div class="view scroll" id="view-pr" hidden><div id="pr"></div></div>
+    </section>
+    <div class="sheet" id="sheet">
+      <button class="grab" id="grab" aria-label="정보 창 크게 보기"><i></i></button>
+      <aside class="panel" id="panel" aria-live="polite"></aside>
     </div>
-    <div class="seg mode" role="group" aria-label="색칠 기준">
-      <button data-mode="seat" class="on" aria-pressed="true">현재 의원</button>
-      <button data-mode="outlook" aria-pressed="false">판세</button>
-      <button data-mode="trend" aria-pressed="false">흐름</button>
-    </div>
-    <div class="view" id="view-geo"><div id="map"></div></div>
-    <div class="view" id="view-hex" hidden><svg id="hex" role="img" aria-label="육각형 지역구 지도"></svg></div>
-    <div class="view scroll" id="view-pr" hidden><div id="pr"></div></div>
-  </section>
-
-  <aside class="panel" id="panel" aria-live="polite"></aside>
+  </div>
 </main>
 
 <div class="tip" id="tip" hidden></div>
+<div class="toast" id="toast" role="status" hidden></div>
 
 <footer class="foot">
-  <p>흐름은 2020~2026 선거 6번(총선·지방선거 비례 정당 투표, 대선)을 같은 방식으로 다시 더해 전국 분위기 영향을 뺀 6년 변화 · 판세는 2024.4.10 총선·2025.6.3 대선·2026.6.3 지방선거(광역의원 비례대표 정당 투표) 투표구·읍면동별 결과를 22대 지역구로 다시 더해 계산 · 지역위원장 리스크 기사는 네이버·구글 뉴스 검색으로 자동 수집 · 2024 경선 후보군은 나무위키 정리 기준</p>
-  <p>의원 정보 국회 열린국회정보 · 선거 결과 중앙선거관리위원회 선거통계시스템 · 선거구 경계 오마이뉴스(MIT) · 독도 해안선 © OpenStreetMap 기여자(ODbL) · 육각형 배치 polis-korea(MIT) · 지도 MapLibre</p>
-  <p>지역구 경계는 22대 총선(2024) 기준. 국회 자료의 '전남광주통합특별시' 지역구는 기존 광주·전남 선거구에 맞춰 표시했어요.</p>
+  <details>
+    <summary>자료 출처와 계산 방법</summary>
+    <p>판세는 2024.4.10 총선 · 2025.6.3 대선 · 2026.6.3 지방선거(광역의원 비례대표 정당 투표)의 투표구·읍면동별 결과를 22대 지역구로 다시 더해 계산 · 흐름은 2020~2026 선거 6번을 같은 방식으로 다시 더해 전국 분위기 영향을 뺀 6년 변화 · 지역위원장 리스크 기사는 네이버·구글 뉴스 검색으로 자동 수집 · 2024 경선 후보군은 나무위키 정리 기준</p>
+    <p>의원 정보 국회 열린국회정보 · 선거 결과와 예비후보 명부 중앙선거관리위원회 선거통계시스템 · 여론조사 중앙선거여론조사심의위원회 · 인구 행정안전부 주민등록 인구 · 선거구 경계 오마이뉴스(MIT) · 독도 해안선 © OpenStreetMap 기여자(ODbL) · 육각형 배치 polis-korea(MIT) · 지도 MapLibre · 국회의사당 사진 대한민국국회(공공누리 제1유형, 위키미디어 공용)</p>
+    <p>지역구 경계는 22대 총선(2024) 기준이에요. 국회 자료의 '전남광주통합특별시' 지역구는 기존 광주·전남 선거구에 맞춰 표시했어요.</p>
+  </details>
   <div class="credit">
     <p class="credit-title">© 2026 고현석. All rights reserved. · 무단도용 금지 (원작자 고현석)</p>
     <p class="credit-desc">본 사이트의 기획·구성·디자인·데이터 가공 및 분석 산출물·소스코드 일체에 대한 저작권은 원작자 고현석에게 있습니다(공공·오픈소스 원자료 제외). 원작자의 사전 서면 동의 없는 무단 복제·배포·전송·크롤링·2차 가공 및 도용을 엄격히 금지하며, 이를 위반할 경우 저작권법 등 관련 법령에 따라 민·형사상 법적 조치를 취할 수 있습니다.</p>
   </div>
 </footer>
 
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="app.js?v=202610122238"></script>
+<script src="model.js?v=202612232000"></script>
+<script src="app.js?v=202612232000"></script>
+<script src="board.js?v=202612232000"></script>
+<script>init();</script>
 </body>
 </html>

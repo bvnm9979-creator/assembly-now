@@ -2,7 +2,9 @@
  * Copyright (c) 2026 고현석. All rights reserved.
  * 무단 복제·배포·전송·2차 가공 및 도용 금지. 위반 시 저작권법 등 관련 법령에 따라 민·형사상 법적 조치를 취할 수 있습니다.
  */
+
 /* 제목·숫자: 마루부리(네이버, 굵기별 파일을 한 이름으로 묶음) · 본문: IBM Plex Sans KR */
+
 @font-face {
   font-family: "MaruBuri Web";
   font-weight: 400;
@@ -46,8 +48,7 @@
   box-sizing: border-box;
 }
 
-html,
-body {
+html, body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
@@ -67,6 +68,7 @@ button {
 }
 
 /* ── 고정 상단 띠 ─────────────────────────────── */
+
 .bar {
   position: sticky;
   top: 0;
@@ -88,14 +90,6 @@ button {
   align-items: center;
 }
 
-.eyebrow {
-  display: block;
-  font-size: 14px;
-  letter-spacing: .02em;
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
-}
-
 h1 {
   margin: 0;
   font-family: var(--serif);
@@ -108,15 +102,6 @@ h1 {
 
 .score {
   min-width: 0;
-}
-
-.score-top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 6px;
-  font-size: 16px;
 }
 
 .lead {
@@ -248,8 +233,7 @@ h1 {
   font-size: 17px;
 }
 
-.results li[aria-selected="true"],
-.results li:hover {
+.results li[aria-selected="true"], .results li:hover {
   background: var(--paper);
 }
 
@@ -330,6 +314,7 @@ h1 {
 }
 
 /* ── 본문 ─────────────────────────────────────── */
+
 .stage {
   max-width: 1680px;
   margin: 0 auto;
@@ -405,8 +390,9 @@ h1 {
   color: #fff;
 }
 
-.seg button span {
+.seg button small {
   font-weight: 500;
+  font-size: inherit;
   opacity: .7;
 }
 
@@ -415,8 +401,7 @@ h1 {
   height: 100%;
 }
 
-#hex .cell,
-#hex .sidoline {
+#hex .cell, #hex .sidoline {
   vector-effect: non-scaling-stroke;
 }
 
@@ -525,6 +510,7 @@ h1 {
 }
 
 /* ── 오른쪽 패널 ─────────────────────────────── */
+
 .panel {
   position: sticky;
   top: calc(var(--bar-h) + 20px);
@@ -749,6 +735,7 @@ h1 {
 }
 
 /* SNS */
+
 .sns {
   display: flex;
   flex-wrap: wrap;
@@ -785,6 +772,7 @@ h1 {
 }
 
 /* 선거 결과 */
+
 .elec {
   margin-top: 26px;
 }
@@ -876,8 +864,7 @@ h1 {
   font-variant-numeric: tabular-nums;
 }
 
-.win .c-nm,
-.win .c-pct {
+.win .c-nm, .win .c-pct {
   font-weight: 800;
 }
 
@@ -990,7 +977,7 @@ h1 {
 
 .src {
   margin: 14px 0 0;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ink-3);
 }
 
@@ -1004,6 +991,7 @@ h1 {
 }
 
 /* ── 말풍선 · 지도 컨트롤 ─────────────────────── */
+
 .tip {
   position: fixed;
   z-index: 30;
@@ -1037,7 +1025,7 @@ h1 {
 }
 
 .maplibregl-ctrl-attrib {
-  font-size: 12px;
+  font-size: 13px;
   background: rgba(255, 255, 255, .7) !important;
 }
 
@@ -1074,92 +1062,8 @@ h1 {
 }
 
 /* ── 좁은 화면 ───────────────────────────────── */
-@media (max-width: 1080px) {
-  .bar-in {
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 12px 20px;
-  }
-
-  .search {
-    grid-column: 1 / -1;
-  }
-
-  .stage {
-    grid-template-columns: 1fr;
-  }
-
-  .panel {
-    position: static;
-    max-height: none;
-    overflow: visible;
-    padding-right: 0;
-  }
-
-  .canvas {
-    height: 68vh;
-  }
-}
-
-@media (max-width: 560px) {
-  .bar-in {
-    grid-template-columns: 1fr;
-    padding-top: 10px;
-    gap: 8px;
-  }
-
-  h1 {
-    font-size: 25px;
-  }
-
-  .brand {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .brand .eyebrow {
-    order: 2;
-  }
-
-  .lead b {
-    font-size: 19px;
-  }
-
-  .search input {
-    height: 44px;
-  }
-
-  .canvas {
-    height: 64vh;
-    min-height: 420px;
-    border-radius: 12px;
-  }
-
-  .seg {
-    left: 10px;
-    top: 10px;
-  }
-
-  .seg button {
-    padding: 6px 9px;
-  }
-
-  .person {
-    grid-template-columns: 112px 1fr;
-  }
-
-  .person img {
-    width: 112px;
-    height: 146px;
-  }
-}
 
 /* ── 판세 · 지역위원장 ─────────────────────────── */
-.seg.mode {
-  top: auto;
-  bottom: 14px;
-}
 
 .tip .k2 {
   margin-top: 2px;
@@ -1167,79 +1071,12 @@ h1 {
   color: var(--ink-3);
 }
 
-.to-outlook {
-  margin-top: 22px;
-  width: 100%;
-  border: 1px solid var(--hair-2);
-  background: var(--surface);
-  border-radius: 10px;
-  padding: 12px 14px;
-  font-size: 16px;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-}
-
-.to-outlook:hover {
-  border-color: var(--ink);
-}
-
-.gradebar {
-  display: flex;
-  height: 18px;
-  border-radius: 5px;
-  overflow: hidden;
-  gap: 2px;
-  margin: 6px 0 10px;
-}
-
-.gradebar span {
-  transition: opacity .2s;
-}
-
-.gradelegend {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  font-size: 15px;
-  color: var(--ink-2);
-}
-
-.gradelegend i,
 .klist i {
   display: inline-block;
   width: 10px;
   height: 10px;
   border-radius: 3px;
   margin-right: 6px;
-}
-
-.gradelegend b {
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-
-.rule {
-  font-size: 13px;
-  color: var(--ink-3);
-  margin: 10px 0 0;
-  line-height: 1.6;
-}
-
-.sub-h {
-  margin: 24px 0 6px;
-  font-size: 17px;
-  font-weight: 700;
-}
-
-.sub-h small {
-  font-weight: 400;
-  color: var(--ink-3);
-  font-size: 14px;
-  margin-left: 4px;
 }
 
 .klist {
@@ -1281,8 +1118,7 @@ h1 {
   color: var(--ink-3);
 }
 
-b.hi,
-.rk.hi {
+b.hi, .rk.hi {
   color: #C4252D;
 }
 
@@ -1295,9 +1131,8 @@ b.hi,
   align-items: baseline;
   gap: 12px;
   padding: 14px 16px;
-  border-radius: 12px;
+  border-radius: 8px;
   background: color-mix(in srgb, var(--c) 14%, white);
-  border-left: 6px solid var(--c);
 }
 
 .grade-badge>b {
@@ -1344,7 +1179,7 @@ b.hi,
   display: block;
   font-weight: 400;
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .mrows .mbar {
@@ -1399,7 +1234,7 @@ b.hi,
 .mrows .note {
   grid-area: note;
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .mrows .na {
@@ -1416,8 +1251,7 @@ b.hi,
   color: #C4252D;
 }
 
-.mrows .mbar .pos,
-.mrows .mbar .neg {
+.mrows .mbar .pos, .mrows .mbar .neg {
   color: inherit;
 }
 
@@ -1627,7 +1461,7 @@ b.hi,
 }
 
 .tag {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 4px;
@@ -1655,6 +1489,7 @@ b.hi,
 }
 
 /* ── 판세 화면 크게 + 목록 이동 띠 (10/12) ─────────────── */
+
 .panel {
   padding-top: 0;
 }
@@ -1739,71 +1574,9 @@ b.hi,
   font-size: 17px;
 }
 
-.gradebar {
-  height: 26px;
-}
-
-.gradelegend {
-  font-size: 18px;
-  gap: 8px 18px;
-}
-
-.gradelegend li {
-  cursor: pointer;
-  padding: 2px 4px;
-  border-radius: 6px;
-}
-
-.gradelegend li.on {
-  background: rgba(17, 19, 24, .08);
-}
-
-.gradelegend i,
 .klist i {
   width: 13px;
   height: 13px;
-}
-
-.rule {
-  font-size: 15px;
-}
-
-.notice {
-  margin: 14px 0 0;
-  padding: 10px 14px;
-  background: #f6f7f9;
-  border: 1px solid var(--hair);
-  border-radius: 10px;
-  font-size: 14px;
-  line-height: 1.65;
-  color: var(--ink-2);
-}
-
-.notice summary {
-  cursor: pointer;
-  font-weight: 700;
-  color: var(--ink);
-  font-size: 15px;
-}
-
-.notice ol,
-.notice ul {
-  margin: 8px 0 0;
-  padding-left: 20px;
-}
-
-.notice li {
-  margin: 4px 0;
-}
-
-.notice b {
-  color: var(--ink);
-}
-
-.notice .src {
-  margin: 8px 0 0;
-  font-size: 13px;
-  color: var(--ink-3);
 }
 
 .ltabs {
@@ -1920,8 +1693,7 @@ b.hi,
   font-size: 15px;
 }
 
-.mrows .note,
-.mrows .na {
+.mrows .note, .mrows .na {
   font-size: 14px;
 }
 
@@ -2026,10 +1798,10 @@ b.hi,
   font-size: 14px;
 }
 
-@media (min-width: 1081px) {
+@media (min-width: 821px) {
   .stage {
-    grid-template-columns: minmax(0, 1fr) 500px;
-  }
+      grid-template-columns: minmax(0, 1fr) 500px;
+    }
 }
 
 .envbox {
@@ -2058,7 +1830,7 @@ b.hi,
 .envscale {
   display: flex;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ink-3);
 }
 
@@ -2072,55 +1844,11 @@ b.hi,
   flex-wrap: wrap;
 }
 
-.notice .formula li {
-  margin: 6px 0;
-}
-
-.notice small {
-  color: var(--ink-3);
-}
-
 .grade-badge small {
   font-weight: 400;
   color: var(--ink-3);
   font-size: 13px;
   margin-left: 4px;
-}
-
-.notice .oneline {
-  margin: 6px 0 0;
-  color: var(--ink);
-}
-
-.notice table.ex {
-  margin: 8px 0 0;
-  border-collapse: collapse;
-  font-size: 13px;
-  width: 100%;
-  max-width: 360px;
-}
-
-.notice table.ex th,
-.notice table.ex td {
-  padding: 3px 8px;
-  text-align: right;
-  border-bottom: 1px solid var(--hair);
-}
-
-.notice table.ex th:first-child,
-.notice table.ex td:first-child {
-  text-align: left;
-}
-
-.notice table.ex th {
-  font-weight: 600;
-  color: var(--ink-3);
-}
-
-.notice table.ex tr.sum td {
-  font-weight: 700;
-  color: var(--ink);
-  border-bottom: 0;
 }
 
 .leancalc {
@@ -2152,15 +1880,13 @@ b.hi,
   width: 100%;
 }
 
-.leancalc table.ex th,
-.leancalc table.ex td {
+.leancalc table.ex th, .leancalc table.ex td {
   padding: 4px 8px;
   text-align: right;
   border-bottom: 1px solid var(--hair);
 }
 
-.leancalc table.ex th:first-child,
-.leancalc table.ex td:first-child {
+.leancalc table.ex th:first-child, .leancalc table.ex td:first-child {
   text-align: left;
 }
 
@@ -2195,42 +1921,6 @@ b.hi,
 }
 
 /* 판세 산출 방법 팝업 */
-.method-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin: 10px 0 0;
-  padding: 8px 14px;
-  border: 1px solid #1F5BC4;
-  border-radius: 999px;
-  background: #fff;
-  color: #1F5BC4;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.method-btn span {
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #1F5BC4;
-  color: #fff;
-  font: 700 12px/1 Georgia, serif;
-  font-style: italic;
-}
-
-.method-btn:hover {
-  background: #1F5BC4;
-  color: #fff;
-}
-
-.method-btn:hover span {
-  background: #fff;
-  color: #1F5BC4;
-}
 
 #method {
   position: fixed;
@@ -2284,14 +1974,6 @@ b.hi,
   cursor: pointer;
 }
 
-.m-kicker {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: .18em;
-  color: #1F5BC4;
-}
-
 .m-card h2 {
   margin: 4px 0 6px;
   font-family: var(--serif);
@@ -2326,7 +2008,7 @@ b.hi,
 }
 
 .m-eq>div small {
-  font-size: 12px;
+  font-size: 13px;
   color: #1F5BC4;
   font-weight: 800;
 }
@@ -2338,7 +2020,7 @@ b.hi,
 
 .m-eq>div em {
   font-style: normal;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-3);
 }
 
@@ -2346,9 +2028,7 @@ b.hi,
   background: #1F5BC4;
 }
 
-.m-eq>div.m-res small,
-.m-eq>div.m-res b,
-.m-eq>div.m-res em {
+.m-eq>div.m-res small, .m-eq>div.m-res b, .m-eq>div.m-res em {
   color: #fff;
 }
 
@@ -2384,7 +2064,7 @@ b.hi,
   border-radius: 50%;
   background: #1F5BC4;
   color: #fff;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .m-card ul {
@@ -2413,7 +2093,6 @@ b.hi,
   padding: 8px 6px;
   border-radius: 10px;
   background: color-mix(in srgb, var(--c) 16%, white);
-  border-top: 4px solid var(--c);
   text-align: center;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -2428,7 +2107,7 @@ b.hi,
 .m-grades small {
   display: block;
   margin-top: 2px;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--ink-2);
 }
 
@@ -2453,11 +2132,6 @@ b.hi,
   text-align: center;
 }
 
-.m-stats>div.dim {
-  background: #eef0f3;
-  color: var(--ink-3);
-}
-
 .m-stats b {
   display: block;
   font-family: var(--serif);
@@ -2476,14 +2150,14 @@ b.hi,
 .m-stats span {
   display: block;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.4;
   opacity: .85;
 }
 
 .m-note {
   margin: 10px 0 0;
-  font-size: 12.5px;
+  font-size: 14px;
   color: var(--ink-3);
 }
 
@@ -2497,8 +2171,7 @@ b.hi,
   font-size: 14px;
 }
 
-.m-tbl th,
-.m-tbl td {
+.m-tbl th, .m-tbl td {
   padding: 7px 10px;
   border-bottom: 1px solid var(--hair);
   text-align: left;
@@ -2510,8 +2183,7 @@ b.hi,
   font-weight: 700;
 }
 
-.m-tbl th:last-child,
-.m-tbl td:last-child {
+.m-tbl th:last-child, .m-tbl td:last-child {
   color: #1F5BC4;
   font-weight: 600;
 }
@@ -2523,7 +2195,7 @@ b.hi,
 
 .m-src {
   margin: 20px 0 0;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ink-3);
 }
 
@@ -2539,8 +2211,7 @@ b.hi,
   flex-wrap: wrap;
 }
 
-.m-hide,
-.m-more {
+.m-hide, .m-more {
   padding: 12px 24px;
   border: 1px solid var(--hair-2);
   border-radius: 999px;
@@ -2566,28 +2237,23 @@ b.hi,
 
 @media (max-width: 640px) {
   .m-card {
-    padding: 28px 20px 22px;
-  }
-
+      padding: 28px 20px 22px;
+    }
   .m-card h2 {
-    font-size: 24px;
-  }
-
+      font-size: 24px;
+    }
   .m-eq {
-    flex-wrap: wrap;
-  }
-
+      flex-wrap: wrap;
+    }
   .m-eq>div {
-    flex: 1 1 28%;
-  }
-
+      flex: 1 1 28%;
+    }
   .m-eq>i {
-    display: none;
-  }
-
+      display: none;
+    }
   .m-stats {
-    grid-template-columns: repeat(2, 1fr);
-  }
+      grid-template-columns: repeat(2, 1fr);
+    }
 }
 
 .m-gloss {
@@ -2627,16 +2293,16 @@ b.hi,
 
 @media (max-width: 640px) {
   .m-gloss {
-    grid-template-columns: 1fr;
-    gap: 2px;
-  }
-
+      grid-template-columns: 1fr;
+      gap: 2px;
+    }
   .m-gloss dd {
-    margin-bottom: 6px;
-  }
+      margin-bottom: 6px;
+    }
 }
 
 /* 독도 이름표 */
+
 .dokdo {
   display: inline-flex;
   align-items: center;
@@ -2645,7 +2311,7 @@ b.hi,
   border: 0;
   background: none;
   cursor: pointer;
-  font: 700 12px var(--sans);
+  font: 700 13px var(--sans);
   color: var(--ink-2);
   text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
   white-space: nowrap;
@@ -2656,35 +2322,13 @@ b.hi,
 }
 
 /* 예상 의석 상자 · 권역별 조정 */
+
 .seatbox {
   margin: 0 0 14px;
   padding: 12px 14px;
   border: 1px solid var(--hair);
   border-radius: 10px;
   background: var(--surface);
-}
-
-.sb-h {
-  margin: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  flex-wrap: wrap;
-  font-weight: 700;
-  font-size: 14px;
-  color: var(--ink-2);
-}
-
-.sb-h b {
-  font-size: 26px;
-  color: #1F5BC4;
-  font-variant-numeric: tabular-nums;
-}
-
-.sb-h small {
-  font-size: 13px;
-  color: var(--ink-3);
-  font-weight: 400;
 }
 
 .sb-bar {
@@ -2728,66 +2372,8 @@ b.hi,
   transform: translateX(-50%);
   white-space: nowrap;
   font-style: normal;
-  font-size: 11px;
-  color: var(--ink-3);
-}
-
-.sb-sub {
-  margin: 0;
   font-size: 13px;
   color: var(--ink-3);
-}
-
-.regbox {
-  margin-top: 10px;
-  border-top: 1px solid var(--hair);
-  padding-top: 8px;
-}
-
-.regbox summary {
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ink-2);
-}
-
-.regbox summary small {
-  font-weight: 400;
-  color: var(--ink-3);
-}
-
-.regbox summary .on {
-  margin-left: 4px;
-  padding: 1px 6px;
-  border-radius: 8px;
-  background: #1F5BC4;
-  color: #fff;
-  font-size: 11px;
-}
-
-.regbox .reg {
-  display: grid;
-  grid-template-columns: 74px 1fr 44px;
-  align-items: center;
-  gap: 8px;
-  margin: 6px 0 0;
-  font-size: 13px;
-  font-weight: 400;
-}
-
-.regbox .reg input {
-  margin: 0;
-  width: 100%;
-  accent-color: #1F5BC4;
-}
-
-.regbox .reg b {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.m-stats2 {
-  grid-template-columns: repeat(2, 1fr);
 }
 
 .sharebox {
@@ -2796,7 +2382,7 @@ b.hi,
   gap: 8px;
   flex-wrap: wrap;
   margin: -6px 0 14px;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ink-3);
 }
 
@@ -2808,48 +2394,10 @@ b.hi,
   flex-wrap: wrap;
 }
 
-@media (max-width: 1080px) {
-  .ltabs {
-    top: var(--bar-h, 0px);
-  }
-
-  /* 휴대폰: 페이지 전체가 스크롤되므로 고정 띠 아래에 붙음 */
-}
-
-.pollbox {
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px solid var(--hair);
-}
-
-.pollbox p {
-  margin: 0;
-  display: block;
-  font-size: 13px;
-  color: var(--ink-2);
-  line-height: 1.6;
-}
-
-.pollbox small {
-  display: block;
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--ink-3);
-  line-height: 1.5;
-}
-
-.pollbox .clear[disabled] {
-  opacity: .45;
-  cursor: default;
-}
-
 /* 판세 화면 단순화 */
+
 .seatbox {
   margin-top: 4px;
-}
-
-.seatbox .sb-h b {
-  font-size: 34px;
 }
 
 .presets {
@@ -2906,7 +2454,7 @@ b.hi,
   border-radius: 8px;
   background: #1F5BC4;
   color: #fff;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .envbox .more .reg {
@@ -2946,16 +2494,12 @@ b.hi,
 .pollnote {
   margin: 8px 0 0 !important;
   display: block !important;
-  font-size: 12px !important;
+  font-size: 14px !important;
   line-height: 1.55;
 }
 
 .envbox .sharebox {
   margin: 4px 0 0;
-}
-
-.method-btn {
-  margin: 18px 0 4px;
 }
 
 .grade-badge .big {
@@ -3030,12 +2574,11 @@ details.calc>summary small {
 
 .w-note {
   margin: 16px 0 0;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ink-3);
 }
 
-.m-plain ul,
-.m-plain table {
+.m-plain ul, .m-plain table {
   font-size: 14px;
 }
 
@@ -3050,7 +2593,7 @@ details.calc>summary small {
 
 .m-dates small {
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 400;
 }
 
@@ -3073,12 +2616,11 @@ details.calc>summary small {
 
 @media (max-width: 560px) {
   .m-stats3 {
-    grid-template-columns: 1fr;
-  }
+      grid-template-columns: 1fr;
+    }
 }
 
-.m-abl td:last-child,
-.m-abl th:last-child {
+.m-abl td:last-child, .m-abl th:last-child {
   color: inherit;
   font-weight: inherit;
 }
@@ -3089,6 +2631,7 @@ details.calc>summary small {
 }
 
 /* ── 판세: 결론 카드 · 신뢰 줄 · 정리 ── */
+
 .hero {
   margin: 2px 0 6px;
   padding: 18px 18px 14px;
@@ -3155,7 +2698,7 @@ details.calc>summary small {
 }
 
 .hero-facts span {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ink-3);
 }
 
@@ -3165,7 +2708,7 @@ details.calc>summary small {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ink-3);
 }
 
@@ -3180,7 +2723,7 @@ details.calc>summary small {
   border: 0;
   background: none;
   padding: 2px 0;
-  font: 600 12px var(--sans);
+  font: 600 14px var(--sans);
   color: #1F5BC4;
   cursor: pointer;
 }
@@ -3197,32 +2740,22 @@ details.calc>summary small {
   border-radius: 0;
 }
 
-/* 버튼 정리: 색칠 기준(현재 의원·판세)은 위 왼쪽, 보기 방식은 아래 왼쪽 */
-.seg.mode {
-  top: 14px;
-  bottom: auto;
-}
-
 .seg[aria-label="보기 방식"] {
   top: auto;
   bottom: 14px;
 }
 
 @media (max-width: 560px) {
-  .seg.mode {
-    top: 10px;
-  }
-
   .seg[aria-label="보기 방식"] {
-    bottom: 10px;
-  }
-
+      bottom: 10px;
+    }
   .hero-h b {
-    font-size: 34px;
-  }
+      font-size: 34px;
+    }
 }
 
 /* ── 우리 지역 단체장 (판세 > 지역구) ── */
+
 .lg {
   list-style: none;
   margin: 0;
@@ -3337,6 +2870,7 @@ details.calc>summary small {
 }
 
 /* ── 민주당 흐름 (흐름 모드) ── */
+
 .tsum {
   display: flex;
   flex-wrap: wrap;
@@ -3348,7 +2882,6 @@ details.calc>summary small {
   padding: 8px 12px;
   border-radius: 10px;
   background: color-mix(in srgb, var(--c) 14%, white);
-  border-left: 5px solid var(--c);
   font-size: 16px;
   color: var(--ink-2);
 }
@@ -3378,7 +2911,7 @@ details.calc>summary small {
 
 .tbars li small {
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .tbars .tb {
@@ -3422,7 +2955,7 @@ details.calc>summary small {
 
 .tsig {
   font-style: normal;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 10px;
@@ -3433,12 +2966,12 @@ details.calc>summary small {
 .klist li em.tsig {
   width: auto;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .ttable td small {
   color: var(--ink-3);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .ttable td.old {

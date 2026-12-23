@@ -1,0 +1,52 @@
+# 매일 아침 여론조사·예상 의석·예비후보를 새로 받아, 바뀐 것이 있을 때만 사이트에 올림
+# (의원 정보는 국회 서버가 해외 접속을 막아 여기서 못 받음 → 맥에서 scripts/fetch_members.py · 리스크 기사는 자동으로 받지 않음)
+name: Daily update
+
+on:
+  schedule:
+    - cron: "10 21 * * *"        # 한국 시각 매일 06:10
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: update
+
+env:
+  TZ: Asia/Seoul
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: 여론조사와 예상 의석
+        id: polls
+        continue-on-error: true
+        run: python3 -B scripts/fetch_polls.py && node scripts/build_timeline.js
+      - name: 예비후보
+        id: cand
+        continue-on-error: true
+        run: python3 -B scripts/fetch_candidates.py
+      - name: 점검(이상하면 되돌림)
+        id: check
+        continue-on-error: true
+        run: python3 -B scripts/check_data.py
+      - name: 바뀐 것이 있으면 올리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$(git status --porcelain web/data)" ]; then echo "바뀐 것 없음"; exit 0; fi
+          python3 -B scripts/build_changes.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/data raw/nesdc_polls.xlsx
+          git commit -m "자동 갱신 $(date +%-m.%-d): $(git diff --cached --name-only | xargs -n1 basename | sed 's/\..*//' | sort -u | paste -sd ' ' -)"
+          git pull --rebase origin main && git push
+          gh workflow run pages.yml
+      - name: 못 받은 자료가 있으면 알림(메일)
+        if: steps.polls.outcome == 'failure' || steps.cand.outcome == 'failure' || steps.check.outcome == 'failure'
+        run: echo "못 받거나 되돌린 자료가 있어요. 위 단계를 확인하세요." && exit 1
