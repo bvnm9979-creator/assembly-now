@@ -80,6 +80,8 @@ for p in sorted({r["POLY_NM"] for r in members.values()} | parties):
     if n != mine:
         ok = False; print(f"  !! {p}: 국회 {n}명 / 수집 {mine}명", file=sys.stderr)
 print(f"수집 {len(members)}명 / 국회 {total}명", "OK" if ok and len(members) == total else "확인 필요", file=sys.stderr)
+if not (ok and len(members) == total) and "--force" not in sys.argv:
+    sys.exit("수가 맞지 않아 저장하지 않음(지금 자료 그대로). 잠시 뒤 다시 하거나, 확인한 뒤 --force")
 
 # 4) 사진 주소: 다른 자료(ALLNAMEMBER)에 있어서 이름으로 하나씩 찾는다
 def photo(r):
@@ -94,8 +96,10 @@ def photo(r):
     except Exception:
         pass
     return None
-for r in members.values():
-    r["PHOTO"] = photo(r)
+raw_path = os.path.join(ROOT, "data/members_raw.json")
+had = {r["MONA_CD"]: r.get("PHOTO") for r in json.load(open(raw_path))["members"]} if os.path.exists(raw_path) and "--photos" not in sys.argv else {}
+for r in members.values():                      # 이미 있는 사진은 다시 찾지 않음(전부 새로 찾기: --photos)
+    r["PHOTO"] = had.get(r["MONA_CD"]) or photo(r)
 print("사진 없음:", [r["HG_NM"] for r in members.values() if not r["PHOTO"]], file=sys.stderr)
 
 os.makedirs(os.path.join(ROOT, "data"), exist_ok=True)

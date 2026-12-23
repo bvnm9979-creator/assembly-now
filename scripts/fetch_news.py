@@ -5,7 +5,7 @@
 - 기사: 네이버 뉴스 검색(안 되면 구글 뉴스 RSS)에서 '이름 + 지역' 최근 90일 (--since 2026-10-01 을 주면 그날부터 오늘까지)
 - 1차: 제목, 또는 요약에서 이름 가까이에 RISK_HIGH(고발·수사 등)/RISK_LOW(논란·의혹 등) 단어가 있는 기사 → 후보
 - 2차: judge_news.py — Gemini가 '본인이 비리·물의 당사자인가' 판단, 맞는 기사만 저장
-매일 GitHub Actions(.github/workflows/news.yml)가 실행해 자동 갱신한다.
+기사는 자동으로 받지 않는다(사용자가 갱신을 요청할 때만). 이름·직책만 고쳤을 때는 python3 scripts/fetch_news.py --names
 """
 import json, os, re, sys, time
 from concurrent.futures import ThreadPoolExecutor
@@ -105,6 +105,17 @@ def main():
     primary = json.load(open(os.path.join(ROOT, "data", "primary_2024.json")))
     path = os.path.join(ROOT, "web", "data", "chairs.json")
     old = json.load(open(path))["district"] if os.path.exists(path) else {}
+
+    if "--names" in sys.argv:       # 이름·직책만 고칠 때: 기사는 새로 받지 않고, 사람이 바뀐 곳은 옛 사람 기사를 비운다
+        data = json.load(open(path))
+        for k, v in data["district"].items():
+            if (ch.get(k) or {}).get("name") != (v["chair"] or {}).get("name"):
+                v["news"], v["unread"] = [], True      # 아직 이 사람 기사를 찾아본 적 없음 → 화면에 '없어요'가 아니라 '아직 안 모음'으로
+            v["chair"] = ch.get(k)
+        data["chairs"] = datetime.now(KST).strftime("%Y-%m-%d")
+        json.dump(data, open(path, "w"), ensure_ascii=False, separators=(",", ":"))
+        print("지역위원장 이름·직책만 고침", len(data["district"]), "곳")
+        return
 
     def one(k):
         try:

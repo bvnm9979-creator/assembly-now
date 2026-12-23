@@ -239,7 +239,7 @@ function drawFavs() {
       <tbody>${f.map((k) => { const a = probAt(k, basisEnv("base")), t = state.trend?.district[k], x = state.redist?.district[k];
         const cell = (p, n) => `<td data-l="${n}"><i style="background:${GRADE_COLOR[MODEL.gradeOf(p)]}"></i>${pctOf(p)} <small>${MODEL.gradeOf(p)}</small></td>`;
         return `<tr><th scope="row"><a href="?mode=outlook#${encodeURIComponent(k)}" data-go="outlook" data-k="${esc(k)}">${esc(k)}</a></th>${cell(a, "지난 선거 기준")}${poll != null ? cell(probAt(k, poll), "요즘 여론 기준") : ""}<td data-l="6년 흐름">${t ? signed(t.chg) : "–"}</td><td data-l="인구">${x ? man(x.pop) : "–"}${x && x.st !== "적정" ? ` <small>${x.st}</small>` : ""}</td><td><button class="clear" data-del="${esc(k)}" aria-label="${esc(k)} 빼기">빼기</button></td></tr>`; }).join("")}</tbody>
-    </table></div>` : `<p class="bs-sub">지역구 화면에서 '관심 지역구 담기'를 누르면 여기에 모여 나란히 비교할 수 있어요. 이 기기에만 저장돼요.</p>`);
+    </table></div>` : `<p class="bs-sub">지역구 화면에서 '관심 지역구 담기'를 누르면 여기서 나란히 비교해요. 이 기기에만 저장돼요.</p>`);
   box.onclick = (e) => { const b = e.target.closest("[data-del]"); if (b) { toggleFav(b.dataset.del); drawFavs(); } };
 }
 

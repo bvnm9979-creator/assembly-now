@@ -190,6 +190,12 @@ details.calc[open]>summary { margin-bottom: 0; }
 .uni { display: flex; gap: 12px; align-items: flex-start; margin: 14px 0; cursor: pointer; font-weight: 600; }
 .uni input { flex: none; width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--ink); }
 .uni small { display: block; font-size: 15px; font-weight: 400; color: var(--ink-3); }
+#bills .fold { margin-top: 0; }
+#bills .fold summary { font-size: 16px; }
+.billist { margin: 0; padding: 0; list-style: none; }
+.billist li { display: block; padding: 9px 0; font-size: 16px; }
+.billist a { word-break: keep-all; }
+.billist small { color: var(--ink-3); font-size: 14px; white-space: nowrap; }
 .steps { margin: 0 0 18px; padding: 0; list-style: none; border-top: 1px solid var(--hair-2); }
 .steps li { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--hair); font-size: 16px; color: var(--ink-2); }
 .steps b { color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -197,6 +203,7 @@ details.calc[open]>summary { margin-bottom: 0; }
 .popscale .ok { position: absolute; top: 0; bottom: 0; background: #B9BEC7; }
 .popscale i { position: absolute; top: -6px; bottom: -6px; width: 6px; margin-left: -3px; }
 .popscale em { position: absolute; top: 18px; transform: translateX(-50%); font-style: normal; font-size: 14px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+body[data-page="board"] .foot, body[data-page="by"] .foot { max-width: 1240px; }
 .foot details { margin-bottom: 6px; }
 .foot summary { display: inline-block; min-height: 44px; padding: 10px 0; font-weight: 600; color: var(--ink-2); cursor: pointer; }
 .foot details p { max-width: 90ch; margin: 0 0 8px; }

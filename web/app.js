@@ -803,6 +803,7 @@ function showMember(m, key) {
       <li><span>당선</span>${esc(m.reele)}</li>
       ${age ? `<li><span>나이</span>${age}세 · ${esc(m.sex)}</li>` : ""}
       ${m.cmit ? `<li><span>위원회</span>${esc(m.cmit)}</li>` : ""}
+      <li id="bills" hidden></li>
       ${m.office ? `<li><span>사무실</span>${esc(m.office)}</li>` : ""}
       ${m.tel ? `<li><span>전화</span>${esc(m.tel)}</li>` : ""}
       ${m.home ? `<li><span>홈페이지</span><a href="${esc(m.home)}" target="_blank" rel="noopener">${esc(m.home.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a></li>` : ""}
@@ -811,8 +812,24 @@ function showMember(m, key) {
     ${key ? electionHTML(key, m.name) : ""}
     ${key ? `<a class="linkrow" href="?mode=outlook" data-go="outlook" data-k="${esc(key)}">이 지역구 판세와 지역위원장 보기</a>` : ""}`;
   key ? bindBack() : $("#back").addEventListener("click", showOverview);
+  fillBills(m, key);
   $("#panel").scrollTop = 0;
   sheetTo("half");
+}
+
+// 22대 국회 대표발의 법안(scripts/fetch_bills.py) — 의원 화면을 처음 열 때만 받음
+function fillBills(m, key) {
+  const li = $("#bills");
+  soft("bills.json").then((b) => {
+    const v = b && (b.m[m.name] || b.m[`${m.name}|${m.birth}`]);
+    if (!v || !li.isConnected) return;
+    const by = state.results?.elections.find((e) => e.id !== "g22" && e.district[key]?.cands[0].name === m.name);
+    li.innerHTML = `<span>법안</span><div>대표발의 <b>${n0(v.n)}건</b>${v.n ? ` · 통과 ${n0(v.pass)}건 · 대안에 반영 ${n0(v.alt)}건` : ""}${by ? ` (${esc(by.date)} 당선 뒤)` : ""}
+      ${v.last.length ? `<details class="fold"><summary>최근 법안</summary>
+        <ul class="billist">${v.last.map(([t, d, id]) => `<li><a href="https://likms.assembly.go.kr/bill/billDetail.do?billId=${esc(id)}" target="_blank" rel="noopener">${esc(t)}</a> <small>${esc(d.replace(/-/g, "."))}</small></li>`).join("")}</ul>
+        <p class="src">22대 국회 대표발의 기준, 열린국회정보 ${esc(b.updated.replace(/-/g, "."))}. 대안에 반영은 비슷한 법안을 하나로 합쳐 처리한 것.</p></details>` : ""}</div>`;
+    li.hidden = false;
+  });
 }
 
 // ── SNS ───────────────────────────────────────────────
@@ -1501,12 +1518,13 @@ function chairHTML(key, m) {
     <div class="chair-card">
       ${isMP && m.photo ? `<img src="${esc(m.photo)}" alt="">` : ""}
       <div>
-        <p class="cn">${ch.name ? esc(ch.name) : "이름 확인 필요"}<span class="st ${STATUS_CLASS[ch.status] || ""}">${esc(ch.status)}</span></p>
+        <p class="cn">${ch.name ? `${esc(ch.name)}<span class="st ${STATUS_CLASS[ch.status] || ""}">${esc(ch.status)}</span>` : "이름 확인 중"}</p>
         ${ch.note ? `<p class="cnote">${esc(ch.note)}</p>` : ""}
         ${ch.name ? `<a class="nlink" href="${naverNews(ch.name + " " + key.split(" ")[1].replace(/[갑을병정]$/, ""))}" target="_blank" rel="noopener">네이버 뉴스에서 더 보기 ↗</a>` : ""}
       </div>
     </div>
-    ${ch.name ? `<h4 class="risk-h">리스크 기사 <small>${newsSpan()}</small></h4>
+    ${c.unread ? `<p class="src">최근에 바뀐 위원장이라 리스크 기사는 아직 모으지 않았어요. 위 네이버 뉴스에서 확인하세요.</p>`
+    : ch.name ? `<h4 class="risk-h">리스크 기사 <small>${newsSpan()}</small></h4>
     <div class="riskline"><span class="rk hi">높음 ${hi.length}</span><span class="rk lo">주의 ${lo.length}</span></div>
     <ul class="news">${ordered.slice(0, 8).map(li).join("") || `<li class='none'>${newsSpan()} 리스크 기사가 없어요</li>`}</ul>
     ${ordered.length > 8 ? `<details class="more"><summary>기사 ${ordered.length - 8}건 더 보기</summary><ul class="news">${ordered.slice(8).map(li).join("")}</ul></details>` : ""}
