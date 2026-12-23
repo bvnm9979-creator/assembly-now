@@ -6,6 +6,8 @@
  - 두 지역구에 나뉜 동: 대선은 투표구 이름으로 나누고(관내사전은 투표구 득표 비율로),
    지선은 투표구가 없어 2024 선거인수 비율로 나눈다.
  - 구시군 단위로만 나오는 표(관외사전·거소·재외): 그 구시군 안 지역구별 동 득표 비율로 나눈다.
+ - 선관위 총선 표는 여러 구시군에 걸친 특례 지역구를 한 구시군 표에 몰아 싣는다(성동구 금호·옥수동이 중구 표에).
+   자기 구시군 표에 없는 동은 같은 시도의 다른 표에서 찾는다(aggregate 의 moved, 2026.12.23 고침: 다섯 곳 15개 동).
 결과 → web/data/outlook.json
 """
 import json, math, os, re, collections
@@ -39,8 +41,55 @@ def loose(dong):
     """동 이름이 나뉘거나 합쳐진 경우(금암1·2동→금암동, 유림동→유림1·2동) 비교용 이름."""
     return re.sub(r"제?\d+(가)?동$", "동", dong)
 
+def has_unit(sgg, unit):
+    """지역구 이름에 그 구시군이 들어 있나 — '서울 중구성동구을'·'성동구' → 참, '부산 강서구'·'서구' → 거짓"""
+    return re.search(r"(^|[시군구])" + re.escape(unit), sgg.split(" ", 1)[1]) is not None
+
 # 2026년 7월 인천 행정구역 개편: 새 구 → 2024년 옛 구
 ALIAS = {("2800", "영종구"): ["중구"], ("2800", "제물포구"): ["중구", "동구"], ("2800", "검단구"): ["서구"]}
+
+# 이름이 바뀌거나 나뉘고 합쳐진 동 — {(시도, 기준 구시군): {옛 이름: 지금 이름들}}. 표에 같은 이름이 없을 때만, 양쪽 방향 모두 쓴다.
+# 앞뒤 선거의 동별 표 수로 대조해 확인(예: 2018 지선 원미1·역곡1·2·춘의·도당동 38,972표 ↔ 2020 총선 부천동 40,959표). 2026.12.23
+RENAMED = {
+    ("4100", "부천시"): {                                     # 광역동 2019.7~2023.12 (2020 총선·2022 대선·지선 표)
+        "심곡동": "심곡1동 심곡2동 심곡3동 원미2동 소사동", "부천동": "원미1동 역곡1동 역곡2동 춘의동 도당동",
+        "신중동": "약대동 중1동 중2동 중3동 중4동", "대산동": "심곡본동 심곡본1동 송내1동 송내2동",
+        "소사본동": "소사본동 소사본1동 소사본3동", "범안동": "괴안동 범박동 옥길동 역곡3동",
+        "성곡동": "성곡동 고강본동 고강1동", "오정동": "오정동 원종1동 원종2동 신흥동"},
+    ("4100", "광주시"): {"오포읍": "오포1동 오포2동 신현동 능평동", "중부면": "남한산성면"},
+    ("4100", "하남시"): {"풍산동": "미사3동"},
+    ("4100", "남양주시"): {"도농동": "다산1동", "지금동": "다산2동"},
+    ("4100", "수원시"): {"태장동": "망포1동 망포2동", "금호동": "금곡동 호매실동"},
+    ("4100", "고양시"): {"신도동": "삼송1동 삼송2동", "송산동": "가좌동 덕이동"},
+    ("4100", "용인시"): {"역삼동": "역북동 삼가동"},
+    ("4100", "안산시"): {"원곡본동": "원곡동 백운동"},
+    ("4100", "화성시"): {"동탄면": "동탄6동 동탄7동 동탄8동"},
+    ("4100", "김포시"): {"김포1동": "김포본동", "김포2동": "장기본동"},
+    ("4100", "의정부시"): {"송산1동": "송산1동 고산동"},        # 2025년 분동
+    ("4100", "안양시"): {"박달2동": "호현동"},                 # 2026년 이름 바뀜
+    ("1100", "동대문구"): {"용신동": "용두동 신설동"},          # 2026년 분동
+    ("4800", "김해시"): {"장유면": "장유1동 장유2동 장유3동"},
+    ("5300", "전주시"): {"동산동": "여의동"}, ("4500", "전주시"): {"동산동": "여의동"},
+}
+# 옛 총선 표에서 이웃 구시군 표에 같이 실린 동: 21대까지 부산 '북구강서구을'의 화명·금곡동이 강서구 표에 있음(총선 비례)
+NEIGHBOR = {("2600", "강서구"): ["북구"]}
+
+def renamed(code, b, dong):
+    """표에 없는 동 이름 → 같은 곳일 수 있는 이름들(앞에서부터 차례로 찾아봄)"""
+    table = RENAMED.get((code, b), {})
+    if dong in table:
+        yield table[dong].split()
+    for big, parts in table.items():
+        if dong in parts.split():
+            yield [big]
+
+def respelled(dong):
+    """'안심3·4동' → 안심3동·안심4동, '퇴계원면' → 퇴계원읍(승격)"""
+    m = re.match(r"^(.*?\D)(\d+(?:·\d+)+)동$", dong)
+    if m:
+        yield [f"{m[1]}{x}동" for x in m[2].split("·")]
+    if dong[-1] in "읍면동":
+        yield [dong[:-1] + x for x in "읍면동" if x != dong[-1]]
 
 def scale(v, f):
     return Counter({k: x * f for k, x in v.items()})
@@ -117,6 +166,9 @@ def aggregate(src, precinct_level, stats=None, with_town=True, d_parties=None, r
     d_parties 를 주면 그 정당들 득표를 합쳐 민주 쪽으로 본다(예: 비례 더불어민주연합 + 조국혁신당).
     r_parties 를 주면 상대 쪽을 그 정당으로 고정한다(2016·2017 호남처럼 국민의당이 1위인 곳도 보수 정당과 비교)."""
     acc, lost = collections.defaultdict(Counter), Counter()
+    where = collections.defaultdict(set)          # (시도, 동) → {(그 동이 실린 구시군 표, 지역구)}
+    for (c, b0, d), v in dong_map.items():
+        where[(c, d)].add((b0, max(v, key=v.get)))
     for code, pages in src.items():
         for page, rows in pages.items():
             town = page.split("|")[1]
@@ -132,29 +184,67 @@ def aggregate(src, precinct_level, stats=None, with_town=True, d_parties=None, r
             if r_parties:
                 iR = pick(cands, r_parties)
 
-            def vec(r):
+            def vec(r):   # E·T(선거인수·투표수)는 투표율 분석용(scripts/report_decline.py), 판세 계산엔 안 씀
                 return Counter({"D": sum(num(r[4 + i]) for i in iDs),
-                                "R": num(r[4 + iR]) if iR is not None else 0, "valid": num(r[4 + n])})
+                                "R": num(r[4 + iR]) if iR is not None else 0, "valid": num(r[4 + n]),
+                                "E": num(r[2]), "T": num(r[3])})
             bases = ALIAS.get((code, town), [b])
             sggs = set().union(*(town_sgg.get((code, x), set()) for x in bases))
 
-            def find(dong):
-                for x in bases:
+            def own(dong):                                     # 자기 구시군 표에서 찾기: 같은 이름 → 이름표 → 번호만 다른 이름 → 읍 승격 등
+                def together(names):
+                    for x in bases:
+                        got = [dong_map[(code, x, d)] for d in names if (code, x, d) in dong_map]
+                        if got:
+                            return sum(got, Counter())
+                for x in bases + NEIGHBOR.get((code, town), []):
                     if (code, x, dong) in dong_map:
                         return dong_map[(code, x, dong)]
                 for x in bases:
+                    for names in renamed(code, x, dong):
+                        m = together(names)
+                        if m:
+                            return m
+                for x in bases:
                     if (code, x, loose(dong)) in loose_map:
                         return loose_map[(code, x, loose(dong))]
+                for names in respelled(dong):
+                    m = together(names)
+                    if m:
+                        return m
+                return None
+
+            moved = {}                                         # 다른 구시군 표에 실린 이 구시군 동 → 지역구
+            for r in rows[2:]:
+                if len(r) >= 5 + n and r[0] and r[1] == "계" and r[0] != "합계" and r[0] not in TOWN_ROWS and not own(r[0]):
+                    hit = {s for b0, s in where.get((code, r[0]), ()) if b0 not in bases and any(has_unit(s, x) for x in bases)}
+                    if len(hit) == 1:
+                        moved[r[0]] = next(iter(hit))
+                        if stats is not None:
+                            stats["moved"] += num(r[4 + n])
+            sggs |= set(moved.values())
+
+            def find(dong):
+                m = own(dong)
+                if m:
+                    return m
+                if dong in moved:
+                    return {moved[dong]: 1}
                 if len(sggs) == 1:                             # 구시군 전체가 한 지역구
                     return {next(iter(sggs)): 1}
                 return None
             local = collections.defaultdict(Counter)   # 이 구시군 안 지역구별 동 득표
             town_rows, unknown = Counter(), Counter()
             st = Counter()                             # 이 구시군의 배정 방식별 유효표
-            split = None                               # 지금 읽는 '나뉜 동': [동 전체, {지역구: 투표구 합}]
+            split = None                               # 지금 읽는 '나뉜 동': [동 전체, {지역구: 투표구 합}, 선거인수 비율]
 
             def close_split():
-                whole, parts = split
+                whole, parts, m = split
+                if not sum(v["valid"] for v in parts.values()):        # 투표구 이름까지 바뀐 동(부천 광역동): 선거인수 비율로 나눔
+                    tot = sum(m.values()) or 1
+                    for s, w in m.items():
+                        local[s] += scale(whole, w / tot)
+                    return
                 rest = whole - sum(parts.values(), Counter())          # 관내사전 등 투표구에 없는 표
                 pv = sum(v["valid"] for v in parts.values()) or 1
                 for s, v in parts.items():
@@ -173,7 +263,7 @@ def aggregate(src, precinct_level, stats=None, with_town=True, d_parties=None, r
                         lost[f"{CITY[code]} {town} {r[0]}"] += vec(r)["valid"]
                         unknown += vec(r); st["unknown"] += vec(r)["valid"]
                     elif precinct_level and len(m) > 1:
-                        split = [vec(r), collections.defaultdict(Counter)]; st["split"] += vec(r)["valid"]
+                        split = [vec(r), collections.defaultdict(Counter), m]; st["split"] += vec(r)["valid"]
                     else:
                         st["exact" if len(m) == 1 else "split"] += vec(r)["valid"]
                         tot = sum(m.values()) or 1
@@ -220,8 +310,15 @@ def grade(m):
     return "열세"
 
 
+# 보수 단일화 가정: 그 지역구 이준석(2025 대선) 표의 55%가 보수 단일 후보로 간다고 봄
+# 근거: 2025.5 여론조사에서 두 후보 단순 합 48.0% → 단일 후보 가상대결 43.5% (scripts/report_unique.py, 2026.10 분석)
+UNI_T = 0.55
+
+
 def main():
-    p21, lost_p = aggregate(json.load(open(os.path.join(RAW, "nec_p21_precinct_raw.json"))), True)
+    p21_raw = json.load(open(os.path.join(RAW, "nec_p21_precinct_raw.json")))
+    p21, lost_p = aggregate(p21_raw, True)
+    lee, _ = aggregate(p21_raw, True, d_parties=["개혁신당"], r_parties=["국민의힘"])
     # 2026 지선은 시·도지사 대신 광역의원 비례대표 정당 투표 — 후보 개인 인기가 빠져 성향이 더 정확 (backtest·backtest2 두 검증 모두 같거나 더 높음)
     # 민주 쪽은 민주 계열 정당 합: 2026 조국혁신당이 부산·대구·경북엔 비례 후보를 안 내고 호남에선 12~15%를 받아
     # 더불어민주당만 세면 영남은 민주 쪽, 호남은 반대로 기울어 보임. 총선 지역구에선 조국혁신당 지지자도 민주 후보를 찍으므로 합이 맞음
@@ -255,7 +352,7 @@ def main():
             why = "(공천 취소)" if k == "세종 세종특별자치시갑" else ""
             row["g22"] = {"none": f"민주 계열 후보 없음{why} — 평균에서 제외"}
         ms = [row[x]["m"] for x in ("g22", "p21", "l9") if row[x] and "m" in row[x]]
-        out[k] = dict(row, avg=round(sum(ms) / len(ms), 1),
+        out[k] = dict(row, avg=round(sum(ms) / len(ms), 1), x=round(lee[k]["D"] / lee[k]["valid"] * 100, 1),
                       trend=round(row["l9"]["m"] - row["g22"]["m"], 1) if row["l9"] and "m" in row["g22"] else None)
 
     # 지역구 성향 = 선거마다 (지역구 격차 − 전국 평균 격차)의 평균. 예상 격차 = 성향 + 전국 분위기(화면 막대, 기본값은 세 선거 전국 평균)
@@ -281,6 +378,7 @@ def main():
                              {"id": "p21", "name": "2025 대선", "desc": "2025.6.3 제21대 · 이재명 · 김문수"},
                              {"id": "l9", "name": "2026 지방선거", "desc": "2026.6.3 제9회 · 광역비례 정당 투표(민주·조국·진보 등 합)"}],
                "national": nat, "env_default": env, "env_parts": env_parts, "sigma": SIGMA, "sigma_region": SIGMA_REGION, "region": REGION,
+               "uni": {"t": UNI_T, "name": "이준석(2025 대선) 표의 55%가 보수 단일 후보로 간다고 가정"},
                "rule": "예상 격차 = 지역구 성향(선거별 지역구 격차 − 전국 평균 격차의 평균) + 전국 분위기 · 승리 확률 = Φ(예상 격차 / σ), σ 불리 5.0·유리 7.5 · 우세 90%↑ · 경합우세 70~90 · 경합 30~70 · 경합열세 10~30 · 열세 10%↓",
                "district": out},
               open(os.path.join(OUT, "outlook.json"), "w"), ensure_ascii=False, separators=(",", ":"))

@@ -24,22 +24,24 @@ def margin(v):
 
 
 def main():
-    out = {}
+    out, whole = {}, {}
     p21_raw, l9_raw = load("nec_p21_precinct_raw.json"), load("nec_l9_partylist_raw.json")
     for eid, raw, prec in (("p21", p21_raw, True), ("l9", l9_raw, False)):
         s = Counter()
         acc, lost = bo.aggregate(raw, prec, s)
+        whole[eid] = acc
         summed = sum(v["valid"] for v in acc.values())
         off = s["official"]
         out[eid] = {"official": off, "summed": round(summed), "diff": round(summed - off),
                     "exact": round(s["exact"] / off * 100, 2), "split": round(s["split"] / off * 100, 2),
                     "town": round(s["town"] / off * 100, 2), "unknown": round(s["unknown"] / off * 100, 2),
+                    "moved": round(s["moved"]),                 # 다른 구시군 표에서 짝을 찾은 동의 표(특례 지역구)
                     "districts": len(acc)}
         print(eid, out[eid])
 
     # 3) 구시군 단위 표를 비율로 나눌 때의 오차 추정 (구시군 하나 = 지역구 여럿인 곳만)
     for eid, raw, prec in (("p21", p21_raw, True), ("l9", l9_raw, False)):
-        err, tot = Counter(), Counter()
+        err = Counter()
         for code, pages in raw.items():
             for page, rows in pages.items():
                 one = {code: {page: rows}}
@@ -51,8 +53,7 @@ def main():
                 for k in full:
                     tv = full[k]["valid"] - bare[k]["valid"]           # 이 지역구에 나눠 담은 구시군 단위 표
                     err[k] += tv * (margin(bare[k]) - margin(tb))       # 그 표가 동 표처럼 달랐다면 생길 차이(표 수)
-                    tot[k] += full[k]["valid"]
-        ad = sorted(abs(err[k] / tot[k]) for k in tot)
+        ad = sorted(abs(err[k] / whole[eid][k]["valid"]) for k in err)       # 지역구 전체 표로 나눔(여러 구시군에 걸친 곳 포함)
         out[eid]["town_error"] = {"n": len(ad), "mean_abs": round(st.mean(ad), 2), "p90": round(ad[int(len(ad) * 0.9)], 2),
                                   "max": round(ad[-1], 2), "under_1": sum(x < 1 for x in ad)}
         print(eid, "구시군 단위 표 나누기 오차 추정(나뉜 구시군의 지역구만):", out[eid]["town_error"])

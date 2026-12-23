@@ -718,6 +718,11 @@ function methodHidden() {
   try { return localStorage.getItem(METHOD_KEY) === "1"; } catch { return false; }
 }
 // 처음 들어오면 짧은 '보는 법' 안내 한 번만 (닫으면 이 브라우저에서는 다시 안 뜸) · 자세한 방법론은 버튼으로
+// 과거 총선 적중률 한 줄: backtest3.json(2016) + calibration.json(2020·2024)
+function hitText() {
+  const h = state.cal?.hit, b = state.bt3?.all, r = (a, n) => Math.round(a / n * 100) + "%";
+  return [b && `2016 ${r(b.hit, b.n)}`, h && `2020 ${r(h.r2020, h.n2020)}`, h && `2024 ${r(h.r2024, h.n2024)}`].filter(Boolean).join(" · ");
+}
 function openWelcome() {
   $("#method")?.remove();
   const box = document.createElement("div");
@@ -730,7 +735,7 @@ function openWelcome() {
       <li><b>전국 분위기</b> 다음 총선 분위기를 골라 보세요 — 버튼이나 막대를 움직이면 지도와 의석이 바로 바뀌어요</li>
       <li><b>예상 의석</b> 그 분위기에서 민주 계열이 얻을 지역구 수 · 지역구를 누르면 승리 확률이 나와요</li>
     </ol>
-    <p class="w-note">2024.4.10 총선 · 2025.6.3 대선 · 2026.6.3 지방선거 결과로 계산 · 과거 총선을 미리 맞혀 본 적중률 2016 65% · 2020 91% · 2024 95%</p>
+    <p class="w-note">2024.4.10 총선 · 2025.6.3 대선 · 2026.6.3 지방선거 결과로 계산 · 과거 총선을 미리 맞혀 본 적중률 ${hitText()}</p>
     <div class="m-btns"><button class="m-more">계산 방법 자세히</button><button class="m-close">시작하기</button></div>
   </div>`;
   document.body.append(box);
@@ -1070,7 +1075,7 @@ function methodExtraHTML(o) {
         <li>민주당이 후보를 안 낸 곳은 같은 계열 후보로 계산</li>
         <li>민주 계열 후보가 없던 3곳(세종갑·대구 서구·경북 의성청송영덕울진)은 총선 빼고 두 선거만으로 성향 계산</li>
         <li>전국 평균 격차는 254개 지역구 단순 평균</li>
-        <li>검증 때 전국 분위기는 그해 실제 값 입력 · 이전 총선은 선거구 경계가 같은 곳만 사용(2016 135곳·2020 210곳·2024 199곳) · 민주 계열 후보가 없던 곳은 대조에서 뺌</li>
+        <li>검증 때 전국 분위기는 그해 실제 값 입력 · 이전 총선은 선거구 경계가 같은 곳만 사용(${[["2016", state.bt3?.same], ["2020", state.cal?.same?.["2020"]], ["2024", state.cal?.same?.["2024"]]].filter(([, n]) => n).map(([y, n]) => `${y} ${n}곳`).join("·")}) · 민주 계열 후보가 없던 곳은 대조에서 뺌</li>
         <li>지방선거는 시·도지사보다 정당 투표가 더 정확해 정당 투표를 씀(2차 검증 89% → 91%)</li>
         <li>여론조사·후보 인지도는 들어가지 않음</li>
         ${state.cal?.incumbent ? `<li>현역 의원 효과는 검증 후 뺐음: 이전 당선자가 다시 나온 곳은 현역 없는 곳보다 민주 현역 +${state.cal.incumbent["2024"].D}%p(2024)·+${state.cal.incumbent["2020"].D}%p(2020), 국민의힘 현역 ${signed(state.cal.incumbent["2024"].R)}%p·${signed(state.cal.incumbent["2020"].R)}%p로 해마다 들쭉날쭉하고, 넣어도 적중률이 거의 그대로(0~1곳)</li>` : ""}
@@ -1181,7 +1186,7 @@ function trendMethodHTML() {
       <li>2016 총선·2017 대선·2018 지선은 국민의당 3당 구도라 흐름 계산에서 빼고 지역구 화면 표에만 참고로 보여 줌</li>
       <li>과거 흐름일 뿐 앞으로도 이어진다는 뜻은 아님 · 판세(승리 확률) 계산에는 넣지 않음</li>
     </ul>
-    <p class="src">출처 중앙선거관리위원회 선거통계시스템 · 동 이름이 바뀌어 짝을 못 찾은 표 0~1.2%는 구시군 안 비율로 나눔</p>
+    <p class="src">출처 중앙선거관리위원회 선거통계시스템 · 이름이 바뀌거나 나뉜 동은 옛 이름과 맞춰 넣음(끝내 짝을 못 찾은 표 ${Math.max(...Object.values(t.lost || { x: 0 }))}% 이하)</p>
   </details>`;
 }
 function showTrendOverview() {
@@ -1421,7 +1426,7 @@ function setupTabs() {
 }
 function switchView(v) {
   state.view = v;
-  $$(".seg button").forEach((b) => { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-selected", b.dataset.view === v); });
+  $$(".seg:not(.mode) button").forEach((b) => { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-selected", b.dataset.view === v); });
   for (const id of ["geo", "hex", "pr"]) $("#view-" + id).hidden = id !== v;
   hideTip();
   if (v === "geo" && state.map) { state.map.resize(); if (state.sel) highlightGeo(state.sel, true); }

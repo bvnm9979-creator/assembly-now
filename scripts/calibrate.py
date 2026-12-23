@@ -59,8 +59,11 @@ def first_parts():
     return parts, actual
 
 
-def first():
-    return predict(*first_parts(), IDS1)
+def first(same=None):
+    parts, actual = first_parts()
+    if same is not None:
+        same["2024"] = sum("g21" in parts.get(k, {}) for k in actual)
+    return predict(parts, actual, IDS1)
 
 
 def second_parts():
@@ -85,8 +88,11 @@ def second_parts():
     return parts, actual
 
 
-def second():
-    return predict(*second_parts(), IDS2)
+def second(same=None):
+    parts, actual = second_parts()
+    if same is not None:
+        same["2020"] = sum("g20" in parts.get(k, {}) for k in actual)
+    return predict(parts, actual, IDS2)
 
 
 def incumbents_2024(r1):
@@ -138,9 +144,10 @@ def seats(r, prob, n=4000, seed=1):
 
 
 def main():
-    r1, env1, nat1 = first()
+    same = {}
+    r1, env1, nat1 = first(same)
     inc1 = incumbents_2024(r1)
-    r2, env2, nat2 = second()
+    r2, env2, nat2 = second(same)
     inc2 = incumbents_2020(r2)
     rows = r1 + r2
     res = [a - x for x, a, *_ in rows]
@@ -214,7 +221,8 @@ def main():
     print("현역 효과(현역 없는 곳 대비, +면 그 현역 쪽에 유리)", inc)
 
     json.dump({"sigma": sigma, "sd": round(sd, 2), "n": len(rows), "calibration": cal, "hit": hit,
-               "grades": grades, "grades_old": before, "seats": seat, "incumbent": inc, "sigma_region": bo.SIGMA_REGION},
+               "grades": grades, "grades_old": before, "seats": seat, "incumbent": inc, "sigma_region": bo.SIGMA_REGION,
+               "same": same},                                          # 직전 총선 결과를 그대로 쓴 곳(선거구 경계가 같은 곳)
               open(os.path.join(bo.OUT, "calibration.json"), "w"), ensure_ascii=False, separators=(",", ":"))
 
 

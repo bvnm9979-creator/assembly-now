@@ -28,6 +28,7 @@ def margins(acc):
 def parts_2016():
     """2016 총선 예측 재료 (build_outlook 짝을 20대로 바꿔 끼움)"""
     bt2.use_21_maps(load("nec_g20_precinct_raw.json"))          # 이름은 21이지만 넣는 표대로 짝을 만듦 → 20대 선거구
+    bo.ALIAS = {("4100", "여주군"): ["여주시"], ("4300", "청원군"): ["청주시"]}      # 2013·2014년 승격·통합
     p18 = margins(bo.aggregate(bo.party_table(load("nec_p18_precinct_raw.json")), True, d_parties=["민주통합당"])[0])
     l6 = margins(bo.aggregate(load("nec_l6_partylist_raw.json"), False, d_parties=["새정치민주연합"])[0])
     bt2.LEFT = LEFT12
@@ -79,7 +80,7 @@ def main():
     print(f"[호남을 기준에서도 빼고] 적중 {hfree['hit']}/{hfree['n']} ({hfree['pct']}%)")
     miss = sorted((r for r in rows if (r[0] > 0) != r[2]), key=lambda r: r[0])
     print("빗나간 곳:", ", ".join(f"{r[3]}({r[0]:+.0f})" for r in miss))
-    json.dump({"all": allr, "no_honam": noh, "honam_free": {"n": hfree["n"], "hit": hfree["hit"], "pct": hfree["pct"]}, "seats": seat, "nat": {k: round(v, 1) for k, v in nat.items()}, "env": round(env, 1),
+    json.dump({"all": allr, "no_honam": noh, "honam_free": {"n": hfree["n"], "hit": hfree["hit"], "pct": hfree["pct"]}, "seats": seat, "nat": {k: round(v, 1) for k, v in nat.items()}, "env": round(env, 1), "same": sum("g19" in parts.get(k, {}) for k in actual),
                "miss_honam": sum(1 for r in miss if r[3].split()[0] in HONAM), "miss": len(miss)},
               open(os.path.join(bo.OUT, "backtest3.json"), "w"), ensure_ascii=False, separators=(",", ":"))
 

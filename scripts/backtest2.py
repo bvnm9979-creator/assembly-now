@@ -19,7 +19,15 @@ SKIP = bt.SKIP
 
 
 def load(name):
-    return json.load(open(os.path.join(RAW, name)))
+    """원자료 읽기. 2012 총선·대선 표는 강원·충청이 다른 시도 번호 아래 들어가 있어(받을 때 생긴 오류) 구시군 번호 앞 두 자리로 바로잡는다."""
+    d = json.load(open(os.path.join(RAW, name)))
+    if not all(isinstance(v, dict) for v in d.values()):
+        return d
+    out = {}
+    for code, pages in d.items():
+        for page, rows in pages.items():
+            out.setdefault(page[:2] + "00", {})[page] = rows
+    return out
 
 
 def use_21_maps(prec_raw):
